@@ -7,30 +7,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 /**
- * Anggota 2 (Modul Screenshot) - File 2 dari 9: ScreenshotRecord.java
- *
- * Peran file ini:
- * Class model yang menyimpan satu hasil tangkapan layar beserta metadata waktunya.
- * File ini menerapkan enkapsulasi: seluruh field dibuat private, diberi validasi di
- * constructor, dan hanya diakses lewat getter atau setter yang terkendali.
- *
- * Langkah pengerjaan di file ini:
- * 1. Pada constructor ScreenshotRecord(String modeName, BufferedImage image):
- *    - Cek apakah modeName bernilai null atau kosong (modeName.isBlank()). Jika iya,
- *      lempar IllegalArgumentException dengan pesan yang jelas.
- *    - Cek apakah image bernilai null. Jika iya, lempar IllegalArgumentException.
- * 2. Pada method setSavedPath(Path savedPath):
- *    - Boleh tambahkan pengecekan jika savedPath != null baru disimpan.
- * 3. Pada method getResolutionLabel():
- *    - Kembalikan teks resolusi gambar seperti "1920 x 1080" memakai image.getWidth()
- *      dan image.getHeight().
- * 4. Pada method toString():
- *    - Format tampilan ringkas untuk daftar riwayat di JList, misalnya:
- *      "[Fullscreen] 1920 x 1080 (20:30:15)" dengan bantuan DateTimeFormatter("HH:mm:ss").
- *
- * Setelah file ini selesai, lanjut buka: service/CaptureMode.java
+ * Class Model data utk menyimpan hasil tangkapan layar beserta metadata-nya.
+ * Dgn menerapkan enkapsulasi penuh dengan validasi input pada constructor dan kontrol akses melalui getter/setter.
  */
+
 public class ScreenshotRecord {
+    // attributes
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private final String id;
@@ -39,14 +21,22 @@ public class ScreenshotRecord {
     private final LocalDateTime capturedAt;
     private Path savedPath;
 
+    // constructor
     public ScreenshotRecord(String modeName, BufferedImage image) {
-        // todo: tambahkan validasi modeName tidak boleh kosong dan image tidak boleh null.
+        if (modeName == null || modeName.isBlank()) {
+            throw new IllegalArgumentException("Capture mode name cannot be null/blank!!");
+        }
+        if (image == null) {
+            throw new IllegalArgumentException("The captured image cannot be null/blank!!.");
+        }
+
         this.id = UUID.randomUUID().toString();
-        this.modeName = modeName;
+        this.modeName = modeName.trim();
         this.image = image;
         this.capturedAt = LocalDateTime.now();
     }
 
+    // getters & setter
     public String getId() {
         return id;
     }
@@ -68,17 +58,21 @@ public class ScreenshotRecord {
     }
 
     public void setSavedPath(Path savedPath) {
-        this.savedPath = savedPath;
+        if (savedPath != null) {
+            this.savedPath = savedPath;
+        }
     }
 
+    // helpers
     public String getResolutionLabel() {
-        // todo: kembalikan string resolusi gambar, misalnya "1920 x 1080".
-        return image == null ? "0 x 0" : image.getWidth() + " x " + image.getHeight();
+        if (image == null) {
+            return "0 x 0";
+        }
+        return String.format("%d x %d", image.getWidth(), image.getHeight());
     }
 
     @Override
     public String toString() {
-        // todo: rapikan teks ringkasan untuk ditampilkan di JList riwayat sesi.
-        return "[" + modeName + "] " + getResolutionLabel() + " (" + capturedAt.format(TIME_FORMAT) + ")";
+        return String.format("[%s] %s (%s)", modeName, getResolutionLabel(), capturedAt.format(TIME_FORMAT));
     }
 }

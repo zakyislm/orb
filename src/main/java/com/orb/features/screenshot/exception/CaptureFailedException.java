@@ -3,27 +3,30 @@ package com.orb.features.screenshot.exception;
 import com.orb.core.exception.OrbException;
 
 /**
- * Anggota 2 (Modul Screenshot) - File 1 dari 9: CaptureFailedException.java
- *
- * Peran file ini:
- * Custom checked exception khusus modul Screenshot. Exception ini dipakai untuk
- * membungkus kegagalan saat mengambil gambar layar (AWTException), saat pengguna
- * membatalkan pemilihan area snip, saat menyimpan file PNG (IOException), atau
- * saat gagal menyalin gambar ke clipboard sistem.
- *
- * Langkah pengerjaan di file ini:
- * File ini sudah selesai dan siap langsung dipakai oleh CaptureMode, FullscreenCapture,
- * RegionCapture, dan ScreenshotService. Kamu cukup membaca dua constructor di bawah ini
- * agar tahu cara melemparnya (hanya dengan pesan, atau pesan disertai cause error asli).
- *
- * Setelah membaca file ini, lanjut buka: model/ScreenshotRecord.java
+ * Exception ini khusus untuk menangani seluruh error pada modul Screenshot,
+ * cth. kegagalan inisialisasi Robot, pembatalan ss area oleh pengguna,
+ * kesalahan penyimpanan file, maupun error saat akses clipboard sistem.
  */
+
 public class CaptureFailedException extends OrbException {
+    private static final long serialVersionUID = 1L;
+    private static final String DEFAULT_MESSAGE = "The screenshot operation failed to execute.";
+
+    // constructor
     public CaptureFailedException(String message) {
-        super(message);
+        super(normalizeMessage(message));
     }
 
+    // constructor with root cause
     public CaptureFailedException(String message, Throwable cause) {
-        super(message, cause);
+        super(normalizeMessage(message), cause);
+    }
+
+    // helper method for make sure the except. msg isnt blank/nullkosong
+    private static String normalizeMessage(String message) {
+        if (message == null || message.isBlank()) {
+            return DEFAULT_MESSAGE;
+        }
+        return message;
     }
 }

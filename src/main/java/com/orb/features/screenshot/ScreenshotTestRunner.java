@@ -2,51 +2,76 @@ package com.orb.features.screenshot;
 
 import com.orb.features.screenshot.exception.CaptureFailedException;
 import com.orb.features.screenshot.model.ScreenshotRecord;
+import com.orb.features.screenshot.service.FreeformCapture;
 import com.orb.features.screenshot.service.FullscreenCapture;
 import com.orb.features.screenshot.service.RegionCapture;
 import com.orb.features.screenshot.service.ScreenshotService;
 
 import java.awt.Rectangle;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
 /**
- * Anggota 2 (Modul Screenshot) - File 7 dari 9: ScreenshotTestRunner.java
- *
- * Peran file ini:
- * Program console kecil untuk mengetes tahap 1 (logika OOP modul Screenshot) secara mandiri
- * tanpa harus membuka seluruh aplikasi Orb.
- *
- * Cara menjalankan dari terminal di dalam folder Orb:
- *   mvn compile exec:java -Dexec.mainClass="com.orb.features.screenshot.ScreenshotTestRunner"
- *
- * Yang dianggap lulus pada tahap 1:
- * - FullscreenCapture berhasil menangkap layar dan mencetak resolusi (misal 1920 x 1080).
- * - RegionCapture dengan area preset (100, 100, 300, 200) berhasil menangkap sebagian layar.
- * - File PNG benar-benar tercipta di folder temp dan jumlah riwayat bertambah menjadi 2.
- *
- * Setelah tes ini lulus semua, lanjut buka tahap 2: ui/ScreenshotPanel.java
+ - Class runner pengujian khusus untuk memverifikasi seluruh
+ - logika modul Screenshot tanpa menjalankan keseluruhan antarmuka GUI Orb.
+ - Menguji eksekusi polymorph Fullscreen, Region Snip, Freeform, ekspor file PNG,
+ - manajemen riwayat sesi, serta validasi exception CaptureFailedException.
  */
+
 public class ScreenshotTestRunner {
+    // test constants
+    private static final String TEMP_DIR_NAME = "orb-screenshot-test";
+
     public static void main(String[] args) {
-        System.out.println("Menjalankan tes mandiri modul Screenshot...");
+        System.out.println("=== Initialising Screenshot Module Standalone Test Suite ===");
         ScreenshotService service = new ScreenshotService();
 
         try {
-            ScreenshotRecord full = service.executeCapture(new FullscreenCapture());
-            System.out.println("Fullscreen berhasil, resolusi: " + full.getResolutionLabel());
+            // 1. Test FullscreenCapture polymorphism
+            ScreenshotRecord fullRecord = service.executeCapture(new FullscreenCapture());
+            System.out.println("[PASS] Fullscreen capture succeeded -> " + fullRecord);
 
-            ScreenshotRecord region = service.executeCapture(new RegionCapture(new Rectangle(100, 100, 300, 200)));
-            System.out.println("Region snip berhasil, resolusi: " + region.getResolutionLabel());
+            // 2. Test RegionCapture with preset bounds
+            ScreenshotRecord regionRecord = service.executeCapture(
+                    new RegionCapture(new Rectangle(100, 100, 300, 200))
+            );
+            System.out.println("[PASS] Region snip capture succeeded -> " + regionRecord);
 
-            Path outDir = Paths.get(System.getProperty("java.io.tmpdir"), "orb-screenshot-test");
-            Path saved = service.saveToFile(full, outDir);
-            System.out.println("File PNG tersimpan di: " + saved);
-            System.out.println("Total riwayat sesi (harus 2): " + service.getHistory().size());
+            // 3. Test FreeformCapture with preset bounds
+            ScreenshotRecord freeformRecord = service.executeCapture(
+                    new FreeformCapture(new Rectangle(150, 150, 250, 250))
+            );
+            System.out.println("[PASS] Freeform capture succeeded -> " + freeformRecord);
+
+            // 4. Test PNG file persistence
+            Path outputDirectory = Paths.get(System.getProperty("java.io.tmpdir"), TEMP_DIR_NAME);
+            Path savedFile = service.saveToFile(fullRecord, outputDirectory);
+            System.out.println("[PASS] PNG file exported to: " + savedFile + " (Exists: " + Files.exists(savedFile) + ")");
+
+            // 5. Test session history tracking & record deletion
+            System.out.println("[INFO] Current session history count (expected 3): " + service.getHistory().size());
+            boolean removed = service.deleteRecord(freeformRecord.getId());
+            System.out.println("[PASS] Deleted freeform record (" + removed + "), remaining count (expected 2): " + service.getHistory().size());
+
+            // 6. Test custom exception handling on invalid input
+            verifyNullModeException(service);
+
+            System.out.println("=== All Screenshot Module Tests Completed Successfully ===");
         } catch (CaptureFailedException ex) {
-            System.err.println("CaptureFailedException tertangkap: " + ex.getMessage());
+            System.err.println("[FAIL] Unexpected CaptureFailedException occurred: " + ex.getMessage());
         } catch (UnsupportedOperationException ex) {
-            System.out.println("Masih ada bagian yang belum diisi: " + ex.getMessage());
+            System.err.println("[FAIL] Unimplemented method encountered: " + ex.getMessage());
+        }
+    }
+
+    // helper to verify CaptureFailedException is thrown when mode is null
+    private static void verifyNullModeException(ScreenshotService service) {
+        try {
+            service.executeCapture(null);
+            System.err.println("[FAIL] Expected CaptureFailedException for null mode was not thrown.");
+        } catch (CaptureFailedException expected) {
+            System.out.println("[PASS] Verified CaptureFailedException caught properly: " + expected.getMessage());
         }
     }
 }

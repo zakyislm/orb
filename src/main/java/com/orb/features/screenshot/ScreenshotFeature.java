@@ -8,18 +8,33 @@ import com.orb.ui.panels.CapturePanel;
 import javax.swing.JPanel;
 
 /**
- * Anggota 2 (Modul Screenshot): pintu masuk modul Capture yang menghubungkan ScreenshotService
- * ke CapturePanel (di package com.orb.ui.panels).
+ - Class entry point untuk modul Capture yang mewarisi AbstractFeatureModule.
+ - Berfungsi utk mendaftarkan identitas fitur ke FeatureRegistry serta menghubungkan
+ - instance ScreenshotService dengan lapisan interface CapturePanel.
  */
-public class ScreenshotFeature extends AbstractFeatureModule {
-    private final ScreenshotService service = new ScreenshotService();
 
+public class ScreenshotFeature extends AbstractFeatureModule {
+    // constants & attributes
+    private static final String FEATURE_ID = "screenshot";
+    private static final String DISPLAY_NAME = "Capture";
+    private static final String ICON_NAME = "scan-square";
+
+    private final ScreenshotService service;
+
+    // constructor
     public ScreenshotFeature(AppSettings settings) {
-        super("screenshot", "Capture", "scan-square", settings);
+        super(FEATURE_ID, DISPLAY_NAME, ICON_NAME, settings);
+        this.service = new ScreenshotService();
     }
 
+    // feature module contract
     @Override
     public JPanel createContentPanel() {
         return new CapturePanel(service, getSettings());
+    }
+
+    // getter
+    public ScreenshotService getService() {
+        return service;
     }
 }

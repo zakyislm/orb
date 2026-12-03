@@ -14,13 +14,19 @@ import com.orb.ui.components.UIKit;
 import com.orb.ui.theme.OrbTheme;
 import com.orb.ui.theme.ThemeManager;
 
+import javax.swing.AbstractAction;
+import javax.swing.ActionMap;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.InputMap;
 import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -28,26 +34,31 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.Window;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Anggota 1: panel Capture solid (Ready state dengan dropdown Fullscreen / Rectangle / Freeform,
+ * Anggota 1 & 2: panel Capture solid (Ready state dengan dropdown Fullscreen / Rectangle / Freeform,
  * serta Preview & Markup state dengan alat Brush, PDF-style Text Highlight, Text note, Undo,
- * Copy, dan Save).
- *
- * Logika capture, penyimpanan PNG, dan salin clipboard didelegasikan ke ScreenshotService (Anggota 2).
+ * Copy (Ctrl+C), dan Save As (Ctrl+S) pada resolusi penuh tanpa border kartu UI).
  */
 public class CapturePanel extends JPanel {
     private enum Tool { NONE, BRUSH, HIGHLIGHT, TEXT }
@@ -73,6 +84,8 @@ public class CapturePanel extends JPanel {
     private final JPanel host;
     private final SelectButton modeSelect;
     private ScreenshotRecord activeRecord;
+    private MarkupCanvas activeCanvas;
+    private Path lastSaveDirectory;
     private Tool activeTool = Tool.BRUSH;
     private final List<MarkupItem> markups = new ArrayList<>();
 
@@ -80,6 +93,7 @@ public class CapturePanel extends JPanel {
         this.service = service;
         this.settings = settings;
         this.dark = ThemeManager.isDarkMode();
+        this.lastSaveDirectory = resolveInitialSaveDirectory();
 
         setOpaque(false);
         setLayout(new BorderLayout());
@@ -95,10 +109,44 @@ public class CapturePanel extends JPanel {
         this.host.setOpaque(false);
         add(host, BorderLayout.CENTER);
 
+        registerKeyboardShortcuts();
         showReadyView();
     }
 
+    private Path resolveInitialSaveDirectory() {
+        if (settings != null && settings.getScreenshotFolderPath() != null) {
+            return settings.getScreenshotFolderPath();
+        }
+        return Path.of(System.getProperty("user.home"), "Pictures", "OrbScreenshots");
+    }
+
+    private void registerKeyboardShortcuts() {
+        InputMap inputMap = getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        ActionMap actionMap = getActionMap();
+
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK), "capture.copy");
+        actionMap.put("capture.copy", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (activeCanvas != null && activeRecord != null) {
+                    handleCopyAnnotated(activeCanvas);
+                }
+            }
+        });
+
+        inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK), "capture.save");
+        actionMap.put("capture.save", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (activeCanvas != null && activeRecord != null) {
+                    handleSaveAnnotated(activeCanvas);
+                }
+            }
+        });
+    }
+
     private void showReadyView() {
+        this.activeCanvas = null;
         host.removeAll();
         JPanel body = new JPanel();
         body.setOpaque(false);
@@ -190,8 +238,8 @@ public class CapturePanel extends JPanel {
 
         MarkupCanvas canvas = new MarkupCanvas(activeRecord.getImage());
         canvas.setAlignmentX(Component.CENTER_ALIGNMENT);
+        this.activeCanvas = canvas;
 
-        // Main markup + action pill toolbar
         UIKit.RoundedPanel toolbar = new UIKit.RoundedPanel(
                 OrbTheme.RADIUS_MD, OrbTheme.surfaceCard(dark), OrbTheme.divider(dark));
         toolbar.setLayout(new BoxLayout(toolbar, BoxLayout.X_AXIS));
@@ -220,11 +268,11 @@ public class CapturePanel extends JPanel {
         });
 
         JButton copyBtn = UIKit.createIconButton("copy", OrbTheme.ICON_SM, 28, dark, false);
-        copyBtn.setToolTipText("Copy");
+        copyBtn.setToolTipText("Copy (Ctrl+C)");
         copyBtn.addActionListener(e -> handleCopyAnnotated(canvas));
 
         JButton saveBtn = UIKit.createIconButton("save", OrbTheme.ICON_SM, 28, dark, false);
-        saveBtn.setToolTipText("Save");
+        saveBtn.setToolTipText("Save As (Ctrl+S)");
         saveBtn.addActionListener(e -> handleSaveAnnotated(canvas));
 
         toolbar.add(brushBtn);
@@ -245,6 +293,16 @@ public class CapturePanel extends JPanel {
 
         host.add(body, BorderLayout.CENTER);
         resizeOwnerModal(500);
+
+        SwingUtilities.invokeLater(() -> {
+            Window owner = SwingUtilities.getWindowAncestor(this);
+            if (owner != null) {
+                owner.toFront();
+                owner.requestFocus();
+            }
+            canvas.requestFocusInWindow();
+        });
+
         host.revalidate();
         host.repaint();
     }
@@ -256,7 +314,7 @@ public class CapturePanel extends JPanel {
         try {
             ScreenshotRecord annotated = new ScreenshotRecord(activeRecord.getModeName(), canvas.renderComposite());
             service.copyToClipboard(annotated);
-            NotificationHelper.showInfo(this, "Copied to Clipboard", "Screenshot ready to paste");
+            NotificationHelper.showInfo(this, "Copied to Clipboard", annotated.getResolutionLabel() + " px ready to paste");
         } catch (CaptureFailedException ex) {
             NotificationHelper.showError(this, "Copy Failed", ex.getMessage());
         } catch (UnsupportedOperationException ex) {
@@ -269,10 +327,32 @@ public class CapturePanel extends JPanel {
             return;
         }
         try {
+            Files.createDirectories(lastSaveDirectory);
+        } catch (IOException ignored) {
+            // Fallback tetap menggunakan direktori default jika pembuatan awal gagal
+        }
+
+        JFileChooser folderChooser = new JFileChooser(lastSaveDirectory.toFile());
+        folderChooser.setDialogTitle("Choose Screenshot Destination Folder");
+        folderChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        folderChooser.setAcceptAllFileFilterUsed(false);
+        folderChooser.setSelectedFile(lastSaveDirectory.toFile());
+
+        int decision = folderChooser.showSaveDialog(this);
+        if (decision != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+
+        File chosenDir = folderChooser.getSelectedFile() != null
+                ? folderChooser.getSelectedFile()
+                : folderChooser.getCurrentDirectory();
+        Path targetFolder = (chosenDir != null) ? chosenDir.toPath() : lastSaveDirectory;
+        this.lastSaveDirectory = targetFolder;
+
+        try {
             ScreenshotRecord annotated = new ScreenshotRecord(activeRecord.getModeName(), canvas.renderComposite());
-            Path folder = settings != null ? settings.getScreenshotFolderPath() : Path.of(System.getProperty("user.home"), "Pictures", "OrbScreenshots");
-            Path saved = service.saveToFile(annotated, folder);
-            NotificationHelper.showSuccess(this, "Screenshot Saved", saved.getFileName().toString());
+            Path saved = service.saveToFile(annotated, targetFolder);
+            NotificationHelper.showSuccess(this, "Screenshot Saved", saved.toString());
         } catch (CaptureFailedException ex) {
             NotificationHelper.showError(this, "Save Failed", ex.getMessage());
         } catch (UnsupportedOperationException ex) {
@@ -289,7 +369,7 @@ public class CapturePanel extends JPanel {
     }
 
     /**
-     * Kanvas markup interaktif (Brush merah, Highlight kuning semi-transparan gaya PDF, dan Text note).
+     * Kanvas markup interaktif dengan pratinjau kartu UI dan ekspor resolusi asli 1:1 tanpa border.
      */
     private final class MarkupCanvas extends JPanel {
         private final BufferedImage baseImage;
@@ -298,6 +378,7 @@ public class CapturePanel extends JPanel {
         MarkupCanvas(BufferedImage baseImage) {
             this.baseImage = baseImage;
             setOpaque(false);
+            setFocusable(true);
             setPreferredSize(new Dimension(468, 220));
             setMaximumSize(new Dimension(468, 220));
             setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
@@ -346,11 +427,24 @@ public class CapturePanel extends JPanel {
         }
 
         BufferedImage renderComposite() {
-            int w = Math.max(1, getWidth());
-            int h = Math.max(1, getHeight());
-            BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            int previewW = Math.max(1, getWidth());
+            int previewH = Math.max(1, getHeight());
+            int fullW = baseImage != null ? baseImage.getWidth() : previewW;
+            int fullH = baseImage != null ? baseImage.getHeight() : previewH;
+
+            BufferedImage out = new BufferedImage(fullW, fullH, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g2 = out.createGraphics();
-            paintCanvasContent(g2, w, h);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            if (baseImage != null) {
+                g2.drawImage(baseImage, 0, 0, fullW, fullH, null);
+            }
+
+            double scaleX = (double) fullW / previewW;
+            double scaleY = (double) fullH / previewH;
+            renderMarkups(g2, scaleX, scaleY);
+
             g2.dispose();
             return out;
         }
@@ -359,12 +453,12 @@ public class CapturePanel extends JPanel {
         protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             Graphics2D g2 = (Graphics2D) g.create();
-            paintCanvasContent(g2, getWidth(), getHeight());
-            g2.dispose();
-        }
+            int w = getWidth();
+            int h = getHeight();
 
-        private void paintCanvasContent(Graphics2D g2, int w, int h) {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+
             RoundRectangle2D clip = new RoundRectangle2D.Float(0, 0, w, h, OrbTheme.RADIUS_MD * 2f, OrbTheme.RADIUS_MD * 2f);
             g2.setClip(clip);
             g2.setColor(OrbTheme.surfaceCard(dark));
@@ -374,36 +468,55 @@ public class CapturePanel extends JPanel {
                 g2.drawImage(baseImage, 0, 0, w, h, null);
             }
 
-            for (MarkupItem m : markups) {
-                g2.setColor(m.color);
-                if (m.tool == Tool.TEXT && !m.points.isEmpty() && m.text != null) {
-                    Point pt = m.points.get(0);
-                    g2.setFont(UIKit.labelFont());
-                    int tw = g2.getFontMetrics().stringWidth(m.text) + 12;
-                    g2.setColor(OrbTheme.surfaceModal(dark));
-                    g2.fill(new RoundRectangle2D.Float(pt.x, pt.y - 16, tw, 22, 12f, 12f));
-                    g2.setColor(OrbTheme.borderModal(dark));
-                    g2.draw(new RoundRectangle2D.Float(pt.x, pt.y - 16, tw, 22, 12f, 12f));
-                    g2.setColor(OrbTheme.textPrimary(dark));
-                    g2.drawString(m.text, pt.x + 6, pt.y - 1);
-                } else if (m.points.size() > 1) {
-                    int cap = m.tool == Tool.HIGHLIGHT ? BasicStroke.CAP_BUTT : BasicStroke.CAP_ROUND;
-                    g2.setStroke(new BasicStroke(m.strokeWidth, cap, BasicStroke.JOIN_ROUND));
-                    Path2D path = new Path2D.Float();
-                    Point p0 = m.points.get(0);
-                    path.moveTo(p0.x, p0.y);
-                    for (int i = 1; i < m.points.size(); i++) {
-                        Point p = m.points.get(i);
-                        path.lineTo(p.x, p.y);
-                    }
-                    g2.draw(path);
-                }
-            }
+            renderMarkups(g2, 1.0, 1.0);
 
             g2.setClip(null);
             g2.setColor(OrbTheme.divider(dark));
             g2.setStroke(new BasicStroke(1f));
             g2.draw(new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, OrbTheme.RADIUS_MD * 2f, OrbTheme.RADIUS_MD * 2f));
+            g2.dispose();
+        }
+
+        private void renderMarkups(Graphics2D g2, double scaleX, double scaleY) {
+            double strokeScale = (scaleX + scaleY) / 2.0;
+
+            for (MarkupItem m : markups) {
+                g2.setColor(m.color);
+                if (m.tool == Tool.TEXT && !m.points.isEmpty() && m.text != null) {
+                    Point pt = m.points.get(0);
+                    float sx = (float) (pt.x * scaleX);
+                    float sy = (float) (pt.y * scaleY);
+
+                    Font baseFont = UIKit.labelFont();
+                    Font scaledFont = baseFont.deriveFont((float) (baseFont.getSize2D() * strokeScale));
+                    g2.setFont(scaledFont);
+
+                    float padX = (float) (6 * strokeScale);
+                    float boxTop = (float) (sy - 16 * strokeScale);
+                    float boxH = (float) (22 * strokeScale);
+                    float boxW = g2.getFontMetrics().stringWidth(m.text) + (padX * 2f);
+                    float arc = (float) (12 * strokeScale);
+
+                    g2.setColor(OrbTheme.surfaceModal(dark));
+                    g2.fill(new RoundRectangle2D.Float(sx, boxTop, boxW, boxH, arc, arc));
+                    g2.setColor(OrbTheme.borderModal(dark));
+                    g2.setStroke(new BasicStroke((float) Math.max(1.0, strokeScale)));
+                    g2.draw(new RoundRectangle2D.Float(sx, boxTop, boxW, boxH, arc, arc));
+                    g2.setColor(OrbTheme.textPrimary(dark));
+                    g2.drawString(m.text, sx + padX, (float) (sy - strokeScale));
+                } else if (m.points.size() > 1) {
+                    int cap = m.tool == Tool.HIGHLIGHT ? BasicStroke.CAP_BUTT : BasicStroke.CAP_ROUND;
+                    g2.setStroke(new BasicStroke((float) (m.strokeWidth * strokeScale), cap, BasicStroke.JOIN_ROUND));
+                    Path2D path = new Path2D.Float();
+                    Point p0 = m.points.get(0);
+                    path.moveTo(p0.x * scaleX, p0.y * scaleY);
+                    for (int i = 1; i < m.points.size(); i++) {
+                        Point p = m.points.get(i);
+                        path.lineTo(p.x * scaleX, p.y * scaleY);
+                    }
+                    g2.draw(path);
+                }
+            }
         }
     }
 }
