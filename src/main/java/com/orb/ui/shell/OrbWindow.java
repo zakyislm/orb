@@ -52,7 +52,7 @@ import java.util.List;
  */
 public class OrbWindow extends JFrame {
     private static final int SHADOW_PAD = 12;
-    private static final int ANIMATION_DURATION_MS = 200;
+    private static final int ANIMATION_DURATION_MS = 165;
     private static final int FRAME_DELAY_MS = 12;
 
     private enum ViewState {
@@ -87,6 +87,7 @@ public class OrbWindow extends JFrame {
     private float progress = 0f;
     private long animationStartNanos;
     private float animationStartProgress;
+    private Runnable pendingCollapseAction;
     private final Timer animationTimer;
 
     private int orbVisualX;
@@ -95,6 +96,7 @@ public class OrbWindow extends JFrame {
 
     private Rectangle animFromRect = new Rectangle();
     private Rectangle animToRect = new Rectangle();
+    private Rectangle animUnionRect = new Rectangle();
 
     private boolean orbHovered;
     private boolean orbPressed;
@@ -281,8 +283,7 @@ public class OrbWindow extends JFrame {
                     surfacePanel.repaint();
                     if (targetIdx >= 0 && targetIdx < dockItems.size()) {
                         Runnable action = dockItems.get(targetIdx).action;
-                        collapseToOrb();
-                        SwingUtilities.invokeLater(action);
+                        collapseToOrb(action);
                     }
                 }
             }
@@ -317,8 +318,7 @@ public class OrbWindow extends JFrame {
                 } else if (e.getKeyCode() == KeyEvent.VK_ENTER || e.getKeyCode() == KeyEvent.VK_SPACE) {
                     if (focusedItemIndex >= 0 && focusedItemIndex < dockItems.size()) {
                         Runnable action = dockItems.get(focusedItemIndex).action;
-                        collapseToOrb();
-                        SwingUtilities.invokeLater(action);
+                        collapseToOrb(action);
                     }
                 }
             }
@@ -388,6 +388,8 @@ public class OrbWindow extends JFrame {
 
         animFromRect = new Rectangle(orbVisualX, orbVisualY, orbSize, orbSize);
         animToRect = new Rectangle(targetX, targetY, dockW, dockH);
+        animUnionRect = animFromRect.union(animToRect);
+        syncWindowBounds(animUnionRect.x, animUnionRect.y, animUnionRect.width, animUnionRect.height);
 
         focusedItemIndex = -1;
         hoveredItemIndex = -1;
@@ -400,7 +402,18 @@ public class OrbWindow extends JFrame {
     }
 
     private void collapseToOrb() {
-        if (state == ViewState.COLLAPSED || state == ViewState.COLLAPSING) {
+        collapseToOrb(null);
+    }
+
+    private void collapseToOrb(Runnable onComplete) {
+        if (onComplete != null) {
+            this.pendingCollapseAction = onComplete;
+        }
+        if (state == ViewState.COLLAPSED) {
+            runPendingCollapseAction();
+            return;
+        }
+        if (state == ViewState.COLLAPSING) {
             return;
         }
         int orbSize = getOrbSize();
@@ -414,6 +427,14 @@ public class OrbWindow extends JFrame {
         animationTimer.start();
     }
 
+    private void runPendingCollapseAction() {
+        Runnable action = this.pendingCollapseAction;
+        this.pendingCollapseAction = null;
+        if (action != null) {
+            SwingUtilities.invokeLater(action);
+        }
+    }
+
     private void stepAnimation() {
         double elapsedMs = (System.nanoTime() - animationStartNanos) / 1_000_000.0;
         float t = (float) Math.min(1.0, elapsedMs / ANIMATION_DURATION_MS);
@@ -425,12 +446,6 @@ public class OrbWindow extends JFrame {
             progress = animationStartProgress * (1f - eased);
         }
 
-        int curX = lerp(animFromRect.x, animToRect.x, progress);
-        int curY = lerp(animFromRect.y, animToRect.y, progress);
-        int curW = lerp(animFromRect.width, animToRect.width, progress);
-        int curH = lerp(animFromRect.height, animToRect.height, progress);
-        syncWindowBounds(curX, curY, curW, curH);
-
         if (t >= 1f) {
             animationTimer.stop();
             if (state == ViewState.EXPANDING) {
@@ -440,6 +455,7 @@ public class OrbWindow extends JFrame {
                 progress = 0f;
                 state = ViewState.COLLAPSED;
                 syncWindowBounds(orbVisualX, orbVisualY, getOrbSize(), getOrbSize());
+                runPendingCollapseAction();
             }
         }
         surfacePanel.repaint();
@@ -451,6 +467,10 @@ public class OrbWindow extends JFrame {
 
     private void paintOrbAndDock(Graphics2D g) {
         Graphics2D g2 = (Graphics2D) g.create();
+        g2.setComposite(AlphaComposite.Clear);
+        g2.fillRect(0, 0, getWidth(), getHeight());
+        g2.setComposite(AlphaComposite.SrcOver);
+
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -459,13 +479,38 @@ public class OrbWindow extends JFrame {
         AppSettings settings = settingsService.getSettings();
         boolean dark = settings.isDarkMode();
 
-        int x = SHADOW_PAD;
-        int y = SHADOW_PAD;
-        int w = Math.max(1, getWidth() - SHADOW_PAD * 2);
-        int h = Math.max(1, getHeight() - SHADOW_PAD * 2);
+        int x;
+        int y;
+        int w;
+        int h;
+        if (state == ViewState.COLLAPSED) {
+            // Selalu kunci posisi gambar ke koordinat layar orbVisualX/Y agar tidak pernah loncat ke kiri saat resize selesai
+            w = getOrbSize();
+            h = w;
+            x = orbVisualX - getX();
+            y = orbVisualY - getY();
+        } else {
+            int curX = lerp(animFromRect.x, animToRect.x, progress);
+            int curY = lerp(animFromRect.y, animToRect.y, progress);
+            w = Math.max(1, lerp(animFromRect.width, animToRect.width, progress));
+            h = Math.max(1, lerp(animFromRect.height, animToRect.height, progress));
+            x = curX - getX();
+            y = curY - getY();
+        }
 
-        if (progress <= 0.02f) {
+        if (progress <= 0.005f) {
             paintRadialMistOrb(g2, x, y, w, h, settings, dark);
+        } else if (progress < 0.25f) {
+            float dockAlpha = progress / 0.25f;
+            float orbAlpha = 1f - dockAlpha;
+
+            Composite prev = g2.getComposite();
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, orbAlpha));
+            paintRadialMistOrb(g2, x, y, w, h, settings, dark);
+
+            g2.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, dockAlpha));
+            paintSolidPillDock(g2, x, y, w, h, dark, progress);
+            g2.setComposite(prev);
         } else {
             paintSolidPillDock(g2, x, y, w, h, dark, progress);
         }
@@ -597,7 +642,7 @@ public class OrbWindow extends JFrame {
             ModalWindow prev = activeModal;
             activeModal = null;
             activeFeatureId = null;
-            prev.dispose();
+            prev.disposeImmediately();
         }
     }
 

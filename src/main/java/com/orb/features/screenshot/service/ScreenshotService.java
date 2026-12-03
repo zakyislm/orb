@@ -73,6 +73,34 @@ public class ScreenshotService {
         }
     }
 
+    // persistence to an explicit user-chosen PNG file path (Save As)
+    public Path saveToExactFile(ScreenshotRecord record, Path targetFile) throws CaptureFailedException {
+        validateRecord(record);
+        if (targetFile == null) {
+            throw new CaptureFailedException("Destination file path must not be null.");
+        }
+
+        String fileName = targetFile.getFileName() != null ? targetFile.getFileName().toString() : "";
+        Path normalizedFile = fileName.toLowerCase().endsWith("." + IMAGE_FORMAT)
+                ? targetFile
+                : targetFile.resolveSibling(fileName + "." + IMAGE_FORMAT);
+
+        try {
+            Path parent = normalizedFile.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            boolean isWritten = ImageIO.write(record.getImage(), IMAGE_FORMAT, normalizedFile.toFile());
+            if (!isWritten) {
+                throw new CaptureFailedException("No suitable image writer found to export PNG file.");
+            }
+            record.setSavedPath(normalizedFile);
+            return normalizedFile;
+        } catch (IOException ex) {
+            throw new CaptureFailedException("Failed to write screenshot file: " + normalizedFile, ex);
+        }
+    }
+
     // system clipboard integration
     public void copyToClipboard(ScreenshotRecord record) throws CaptureFailedException {
         validateRecord(record);

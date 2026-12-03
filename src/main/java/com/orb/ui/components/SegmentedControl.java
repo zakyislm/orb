@@ -2,49 +2,77 @@ package com.orb.ui.components;
 
 import com.orb.ui.theme.OrbTheme;
 
-import javax.swing.BorderFactory;
-import javax.swing.JButton;
-import javax.swing.JPanel;
+import javax.swing.Icon;
+import javax.swing.JComponent;
+import javax.swing.Timer;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridLayout;
 import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.function.Consumer;
 
 /**
- * Anggota 1: kontrol segmen Light / Dark dengan ikon Lucide sun & moon persis Figma.
+ * Anggota 1: switcher pill tema Light (sun) / Dark (moon-star) tanpa teks
+ * dengan animasi thumb meluncur 60fps yang halus.
  */
-public class SegmentedControl extends JPanel {
+public class SegmentedControl extends JComponent {
+    private static final int WIDTH = 60;
+    private static final int HEIGHT = 30;
+    private static final int PAD = 3;
+    private static final double ANIM_MS = 180.0;
+
     private final boolean dark;
     private boolean darkSelected;
-    private final SegmentButton lightBtn;
-    private final SegmentButton darkBtn;
+    private boolean hovered;
+    private float thumbProgress;
+    private float animStartProgress;
+    private long animStartNanos;
+    private final Timer animTimer;
     private Consumer<Boolean> onSelectionChanged;
 
     public SegmentedControl(boolean initialDarkSelected, boolean dark) {
         this.dark = dark;
         this.darkSelected = initialDarkSelected;
+        this.thumbProgress = initialDarkSelected ? 1f : 0f;
 
         setOpaque(false);
-        setLayout(new GridLayout(1, 2, 2, 0));
-        setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
-        Dimension size = new Dimension(156, 30);
+        setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        Dimension size = new Dimension(WIDTH, HEIGHT);
         setPreferredSize(size);
         setMinimumSize(size);
         setMaximumSize(size);
+        updateTooltip();
 
-        this.lightBtn = new SegmentButton("Light", "sun", !initialDarkSelected);
-        this.darkBtn = new SegmentButton("Dark", "moon", initialDarkSelected);
+        this.animTimer = new Timer(16, e -> stepAnimation());
+        this.animTimer.setCoalesce(true);
 
-        lightBtn.addActionListener(e -> selectDark(false));
-        darkBtn.addActionListener(e -> selectDark(true));
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                hovered = true;
+                repaint();
+            }
 
-        add(lightBtn);
-        add(darkBtn);
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hovered = false;
+                repaint();
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                if (isEnabled() && contains(e.getPoint())) {
+                    selectDark(!darkSelected);
+                }
+            }
+        });
     }
 
     public boolean isDarkSelected() {
@@ -52,10 +80,12 @@ public class SegmentedControl extends JPanel {
     }
 
     public void setDarkSelected(boolean darkSelected) {
+        if (this.darkSelected == darkSelected) {
+            return;
+        }
         this.darkSelected = darkSelected;
-        lightBtn.setActive(!darkSelected);
-        darkBtn.setActive(darkSelected);
-        repaint();
+        updateTooltip();
+        animateTo(darkSelected ? 1f : 0f);
     }
 
     public void setOnSelectionChanged(Consumer<Boolean> listener) {
@@ -72,56 +102,70 @@ public class SegmentedControl extends JPanel {
         }
     }
 
+    private void updateTooltip() {
+        setToolTipText(darkSelected ? "Dark" : "Light");
+    }
+
+    private void animateTo(float target) {
+        this.animStartProgress = this.thumbProgress;
+        this.animStartNanos = System.nanoTime();
+        if (!animTimer.isRunning()) {
+            animTimer.start();
+        }
+    }
+
+    private void stepAnimation() {
+        float target = darkSelected ? 1f : 0f;
+        double elapsed = (System.nanoTime() - animStartNanos) / 1_000_000.0;
+        float t = (float) Math.min(1.0, elapsed / ANIM_MS);
+        float eased = 1f - (float) Math.pow(1f - t, 3);
+        thumbProgress = animStartProgress + (target - animStartProgress) * eased;
+        if (t >= 1f) {
+            thumbProgress = target;
+            animTimer.stop();
+        }
+        repaint();
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2.setColor(OrbTheme.hoverFill(dark));
-        g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), OrbTheme.RADIUS_SM * 2f, OrbTheme.RADIUS_SM * 2f));
+
+        int w = getWidth();
+        int h = getHeight();
+        RoundRectangle2D track = new RoundRectangle2D.Float(0.5f, 0.5f, w - 1f, h - 1f, h - 1f, h - 1f);
+        g2.setColor(hovered ? OrbTheme.activeFill(dark) : OrbTheme.hoverFill(dark));
+        g2.fill(track);
+        g2.setColor(OrbTheme.divider(dark));
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(track);
+
+        int thumbSize = h - (PAD * 2);
+        float travel = w - (PAD * 2) - thumbSize;
+        float thumbX = PAD + (travel * thumbProgress);
+
+        g2.setColor(OrbTheme.primaryButtonBg(dark));
+        g2.fill(new Ellipse2D.Float(thumbX, PAD, thumbSize, thumbSize));
+
+        int iconSize = OrbTheme.ICON_XS;
+        Color sunTint = thumbProgress < 0.5f ? OrbTheme.primaryButtonFg(dark) : OrbTheme.textMuted(dark);
+        Color moonTint = thumbProgress >= 0.5f ? OrbTheme.primaryButtonFg(dark) : OrbTheme.textMuted(dark);
+
+        Icon sunIcon = UIKit.icon("sun", iconSize, sunTint);
+        Icon moonIcon = UIKit.icon("moon-star", iconSize, moonTint);
+
+        int sunX = PAD + (thumbSize - iconSize) / 2;
+        int moonX = (w - PAD - thumbSize) + (thumbSize - iconSize) / 2;
+        int iconY = (h - iconSize) / 2;
+
+        if (sunIcon != null) {
+            sunIcon.paintIcon(this, g2, sunX, iconY);
+        }
+        if (moonIcon != null) {
+            moonIcon.paintIcon(this, g2, moonX, iconY);
+        }
+
         g2.dispose();
-        super.paintComponent(g);
-    }
-
-    private final class SegmentButton extends JButton {
-        private final String iconName;
-        private boolean active;
-
-        SegmentButton(String label, String iconName, boolean active) {
-            super(label);
-            this.iconName = iconName;
-            this.active = active;
-            setFont(UIKit.labelFont());
-            setOpaque(false);
-            setContentAreaFilled(false);
-            setBorderPainted(false);
-            setFocusPainted(false);
-            setIconTextGap(6);
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            refreshStyle();
-        }
-
-        void setActive(boolean active) {
-            this.active = active;
-            refreshStyle();
-            repaint();
-        }
-
-        private void refreshStyle() {
-            Color fg = active ? OrbTheme.textPrimary(dark) : OrbTheme.textMuted(dark);
-            setForeground(fg);
-            setIcon(UIKit.icon(iconName, OrbTheme.ICON_XS, fg));
-        }
-
-        @Override
-        protected void paintComponent(Graphics g) {
-            if (active) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(OrbTheme.surfaceCard(dark));
-                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 12f, 12f));
-                g2.dispose();
-            }
-            super.paintComponent(g);
-        }
     }
 }

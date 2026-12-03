@@ -426,9 +426,18 @@ public final class UIKit {
             });
         }
 
+        @Override
+        public void setSelected(boolean selected) {
+            super.setSelected(selected);
+            refreshIcon();
+            repaint();
+        }
+
         private void refreshIcon() {
             Color tint;
-            if (hovered && dangerHover) {
+            if (isSelected()) {
+                tint = OrbTheme.primaryButtonFg(dark);
+            } else if (hovered && dangerHover) {
                 tint = OrbTheme.danger(dark);
             } else if (hovered || !mutedDefault) {
                 tint = OrbTheme.textPrimary(dark);
@@ -440,10 +449,10 @@ public final class UIKit {
 
         @Override
         protected void paintComponent(Graphics g) {
-            if (hovered) {
+            if (isSelected() || hovered) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(OrbTheme.hoverFill(dark));
+                g2.setColor(isSelected() ? OrbTheme.primaryButtonBg(dark) : OrbTheme.hoverFill(dark));
                 g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), OrbTheme.RADIUS_SM * 2f, OrbTheme.RADIUS_SM * 2f));
                 g2.dispose();
             }

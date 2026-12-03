@@ -9,20 +9,13 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JPopupMenu;
-import javax.swing.RootPaneContainer;
-import javax.swing.SwingUtilities;
-import javax.swing.event.PopupMenuEvent;
-import javax.swing.event.PopupMenuListener;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
@@ -31,7 +24,7 @@ import java.util.function.Consumer;
 
 /**
  * Anggota 1: tombol dropdown selector Capture (ikon mode + label + ikon Lucide chevron-down)
- * beserta popover menu pilihannya (Fullscreen, Rectangle, Freeform).
+ * beserta popover animasi mulus tanpa kedip (Fullscreen, Rectangle, Freeform).
  */
 public class SelectButton extends JButton {
     public record Option(String id, String label, String iconName) {
@@ -106,64 +99,28 @@ public class SelectButton extends JButton {
     }
 
     private void openMenu() {
-        JPopupMenu popup = new JPopupMenu() {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                RoundRectangle2D shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1f, getHeight() - 1f, OrbTheme.RADIUS_MD * 2f, OrbTheme.RADIUS_MD * 2f);
-                g2.setColor(OrbTheme.surfaceModal(dark));
-                g2.fill(shape);
-                g2.setColor(OrbTheme.borderModal(dark));
-                g2.draw(shape);
-                g2.dispose();
-            }
-        };
-        popup.setOpaque(false);
-        popup.putClientProperty("Popup.dropShadowPainted", false);
-        popup.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
-        popup.setLayout(new BoxLayout(popup, BoxLayout.Y_AXIS));
-        popup.addPopupMenuListener(new PopupMenuListener() {
-            @Override
-            public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
-                SwingUtilities.invokeLater(() -> makePopupWindowTransparent(popup));
-            }
-            @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {}
-            @Override public void popupMenuCanceled(PopupMenuEvent e) {}
-        });
+        JPanel listPanel = new JPanel();
+        listPanel.setOpaque(false);
+        listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
 
+        final FloatingPopover[] holder = new FloatingPopover[1];
         for (int i = 0; i < options.size(); i++) {
             Option opt = options.get(i);
             boolean isActive = opt.id().equals(selected.id());
-            popup.add(createOptionRow(opt, isActive, () -> {
-                popup.setVisible(false);
+            listPanel.add(createOptionRow(opt, isActive, () -> {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
                 applyOption(opt);
                 if (onChange != null) {
                     onChange.accept(opt);
                 }
             }));
             if (i < options.size() - 1) {
-                popup.add(Box.createVerticalStrut(2));
+                listPanel.add(Box.createVerticalStrut(2));
             }
         }
-        popup.show(this, 0, getHeight() + 4);
-        makePopupWindowTransparent(popup);
-    }
-
-    private static void makePopupWindowTransparent(JPopupMenu popup) {
-        Window w = SwingUtilities.getWindowAncestor(popup);
-        if (w != null && !(w instanceof javax.swing.JFrame) && !(w instanceof javax.swing.JDialog)) {
-            w.setBackground(new Color(0, 0, 0, 0));
-            if (w instanceof RootPaneContainer rpc) {
-                if (rpc.getContentPane() instanceof JComponent cp) {
-                    cp.setOpaque(false);
-                }
-                if (rpc.getRootPane() != null) {
-                    rpc.getRootPane().setOpaque(false);
-                }
-            }
-            w.repaint();
-        }
+        holder[0] = FloatingPopover.show(this, listPanel, dark, false, 4);
     }
 
     private JComponent createOptionRow(Option opt, boolean active, Runnable onClick) {

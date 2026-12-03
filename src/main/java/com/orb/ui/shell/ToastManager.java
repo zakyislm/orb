@@ -21,14 +21,15 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
+import java.awt.IllegalComponentStateException;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.geom.RoundRectangle2D;
 
 /**
- * Anggota 1: notifikasi toast solid opaque 304x56 (ikon kiri & tombol X kanan top-aligned,
- * font ClearType tajam, warna sinyal hanya di ikon).
+ * Anggota 1: notifikasi toast solid opaque 304x56 dengan animasi masuk/keluar
+ * slide + fade 60fps yang mulus tanpa kedip.
  */
 public final class ToastManager {
     public enum Type {
@@ -39,7 +40,13 @@ public final class ToastManager {
     }
 
     private static final int AUTO_DISMISS_MS = 3200;
+    private static final double ENTER_ANIM_MS = 200.0;
+    private static final double EXIT_ANIM_MS = 160.0;
+    private static final int SLIDE_OFFSET_PX = 14;
+
     private static JWindow activeToast;
+    private static Timer activeAnimTimer;
+    private static Timer activeDismissTimer;
 
     private ToastManager() {
     }
@@ -53,11 +60,23 @@ public final class ToastManager {
         }
     }
 
-    private static void displayOnEdt(Type type, String title, String message) {
+    private static void clearActiveToastImmediately() {
+        if (activeAnimTimer != null) {
+            activeAnimTimer.stop();
+            activeAnimTimer = null;
+        }
+        if (activeDismissTimer != null) {
+            activeDismissTimer.stop();
+            activeDismissTimer = null;
+        }
         if (activeToast != null) {
             activeToast.dispose();
             activeToast = null;
         }
+    }
+
+    private static void displayOnEdt(Type type, String title, String message) {
+        clearActiveToastImmediately();
 
         boolean dark = ThemeManager.isDarkMode();
         JWindow toast = new JWindow();
@@ -87,13 +106,11 @@ public final class ToastManager {
         root.setBackground(OrbTheme.surfaceModal(dark));
         root.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 8));
 
-        // Ikon sinyal rata atas (top-aligned)
         JPanel iconWrap = new JPanel(new BorderLayout());
         iconWrap.setOpaque(false);
         iconWrap.setBorder(BorderFactory.createEmptyBorder(1, 0, 0, 10));
         iconWrap.add(new JLabel(UIKit.icon(iconFor(type), OrbTheme.ICON_MD, colorFor(type, dark))), BorderLayout.NORTH);
 
-        // Judul & subtitle
         JPanel textCol = new JPanel();
         textCol.setOpaque(false);
         textCol.setLayout(new BoxLayout(textCol, BoxLayout.Y_AXIS));
@@ -110,11 +127,17 @@ public final class ToastManager {
         textCol.add(Box.createVerticalStrut(2));
         textCol.add(msgLbl);
 
-        // Tombol X rata atas (top-aligned)
+        GraphicsConfiguration gc = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getDefaultScreenDevice().getDefaultConfiguration();
+        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(gc);
+        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
+        int targetX = screen.width - insets.right - OrbTheme.TOAST_WIDTH - 16;
+        int targetY = screen.height - insets.bottom - OrbTheme.TOAST_HEIGHT - 16;
+
         JPanel closeWrap = new JPanel(new BorderLayout());
         closeWrap.setOpaque(false);
         JButton closeBtn = UIKit.createIconButton("x", OrbTheme.ICON_XS, 22, dark, true);
-        closeBtn.addActionListener(e -> toast.dispose());
+        closeBtn.addActionListener(e -> animateOutAndDispose(toast, targetX, targetY));
         closeWrap.add(closeBtn, BorderLayout.NORTH);
 
         root.add(iconWrap, BorderLayout.WEST);
@@ -123,26 +146,101 @@ public final class ToastManager {
 
         toast.setContentPane(root);
         toast.setSize(new Dimension(OrbTheme.TOAST_WIDTH, OrbTheme.TOAST_HEIGHT));
-        toast.setShape(new RoundRectangle2D.Double(0, 0, OrbTheme.TOAST_WIDTH, OrbTheme.TOAST_HEIGHT, OrbTheme.RADIUS_MD * 2.0, OrbTheme.RADIUS_MD * 2.0));
+        toast.setShape(new RoundRectangle2D.Double(
+                0, 0, OrbTheme.TOAST_WIDTH, OrbTheme.TOAST_HEIGHT, OrbTheme.RADIUS_MD * 2.0, OrbTheme.RADIUS_MD * 2.0));
 
-        GraphicsConfiguration gc = GraphicsEnvironment.getLocalGraphicsEnvironment()
-                .getDefaultScreenDevice().getDefaultConfiguration();
-        Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(gc);
-        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
-        int tx = screen.width - insets.right - OrbTheme.TOAST_WIDTH - 16;
-        int ty = screen.height - insets.bottom - OrbTheme.TOAST_HEIGHT - 16;
-        toast.setLocation(tx, ty);
+        setWindowOpacitySafe(toast, 0f);
+        toast.setLocation(targetX, targetY + SLIDE_OFFSET_PX);
         toast.setVisible(true);
         activeToast = toast;
 
-        Timer dismissTimer = new Timer(AUTO_DISMISS_MS, e -> {
-            toast.dispose();
-            if (activeToast == toast) {
-                activeToast = null;
+        long startNanos = System.nanoTime();
+        Timer enterTimer = new Timer(16, null);
+        enterTimer.setCoalesce(true);
+        enterTimer.addActionListener(e -> {
+            if (activeToast != toast || !toast.isDisplayable()) {
+                enterTimer.stop();
+                return;
+            }
+            double elapsed = (System.nanoTime() - startNanos) / 1_000_000.0;
+            float t = (float) Math.min(1.0, elapsed / ENTER_ANIM_MS);
+            float eased = 1f - (float) Math.pow(1f - t, 3);
+            int curY = Math.round(targetY + SLIDE_OFFSET_PX * (1f - eased));
+            toast.setLocation(targetX, curY);
+            setWindowOpacitySafe(toast, eased);
+            if (t >= 1f) {
+                toast.setLocation(targetX, targetY);
+                setWindowOpacitySafe(toast, 1f);
+                enterTimer.stop();
             }
         });
+        activeAnimTimer = enterTimer;
+        enterTimer.start();
+
+        Timer dismissTimer = new Timer(AUTO_DISMISS_MS, e -> animateOutAndDispose(toast, targetX, targetY));
         dismissTimer.setRepeats(false);
+        activeDismissTimer = dismissTimer;
         dismissTimer.start();
+    }
+
+    private static void animateOutAndDispose(JWindow toast, int baseX, int baseY) {
+        if (toast == null || !toast.isDisplayable()) {
+            return;
+        }
+        if (activeDismissTimer != null) {
+            activeDismissTimer.stop();
+            activeDismissTimer = null;
+        }
+        if (activeAnimTimer != null) {
+            activeAnimTimer.stop();
+            activeAnimTimer = null;
+        }
+
+        float startOpacity = getWindowOpacitySafe(toast);
+        int startY = toast.getY();
+        int endY = baseY + 10;
+        long startNanos = System.nanoTime();
+
+        Timer exitTimer = new Timer(16, null);
+        exitTimer.setCoalesce(true);
+        exitTimer.addActionListener(e -> {
+            if (!toast.isDisplayable()) {
+                exitTimer.stop();
+                return;
+            }
+            double elapsed = (System.nanoTime() - startNanos) / 1_000_000.0;
+            float t = (float) Math.min(1.0, elapsed / EXIT_ANIM_MS);
+            float eased = t * t;
+            int curY = Math.round(startY + (endY - startY) * eased);
+            toast.setLocation(baseX, curY);
+            setWindowOpacitySafe(toast, Math.max(0f, startOpacity * (1f - eased)));
+            if (t >= 1f) {
+                exitTimer.stop();
+                toast.dispose();
+                if (activeToast == toast) {
+                    activeToast = null;
+                    activeAnimTimer = null;
+                }
+            }
+        });
+        activeAnimTimer = exitTimer;
+        exitTimer.start();
+    }
+
+    private static void setWindowOpacitySafe(JWindow window, float opacity) {
+        try {
+            window.setOpacity(Math.max(0f, Math.min(1f, opacity)));
+        } catch (UnsupportedOperationException | IllegalComponentStateException ignored) {
+            // Abaikan pada perangkat grafis yang tidak mendukung translusensi per-window
+        }
+    }
+
+    private static float getWindowOpacitySafe(JWindow window) {
+        try {
+            return window.getOpacity();
+        } catch (UnsupportedOperationException | IllegalComponentStateException ex) {
+            return 1f;
+        }
     }
 
     private static String iconFor(Type type) {
