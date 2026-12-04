@@ -22,7 +22,7 @@ public class ImageDropperItem extends DropperItem {
 
     @Override
     public String getCategoryLabel() {
-        return "Gambar";
+        return "Image";
     }
 
     @Override

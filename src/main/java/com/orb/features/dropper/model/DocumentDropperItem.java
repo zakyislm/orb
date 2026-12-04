@@ -21,7 +21,7 @@ public class DocumentDropperItem extends DropperItem {
 
     @Override
     public String getCategoryLabel() {
-        return "Dokumen";
+        return "Document";
     }
 
     @Override

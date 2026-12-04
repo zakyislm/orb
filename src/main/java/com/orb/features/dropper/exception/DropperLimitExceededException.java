@@ -17,6 +17,6 @@ import com.orb.core.exception.OrbException;
  */
 public class DropperLimitExceededException extends OrbException {
     public DropperLimitExceededException(int maxItems) {
-        super("Dropper sudah penuh. Maksimal hanya bisa menampung " + maxItems + " file.");
+        super("Dropper is full. Maximum capacity is " + maxItems + " files.");
     }
 }

@@ -18,9 +18,9 @@ import com.orb.core.exception.OrbException;
  */
 public class FileTooLargeException extends OrbException {
     public FileTooLargeException(String fileName, long actualBytes, long maxBytes) {
-        super("File '" + fileName + "' terlalu besar ("
+        super("File '" + fileName + "' is to large ("
                 + String.format("%.2f", actualBytes / (1024.0 * 1024.0))
-                + " MB). Batas maksimal Dropper adalah "
+                + " MB). Maximum Dropper file size is  "
                 + String.format("%.2f", maxBytes / (1024.0 * 1024.0)) + " MB.");
     }
 }
