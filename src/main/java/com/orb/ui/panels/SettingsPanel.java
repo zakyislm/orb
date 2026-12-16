@@ -6,6 +6,7 @@ import com.orb.core.registry.FeatureRegistry;
 import com.orb.core.settings.AppSettings;
 import com.orb.core.settings.SettingsService;
 import com.orb.core.utils.NotificationHelper;
+import com.orb.core.utils.WindowsStartupHelper;
 import com.orb.ui.components.CustomScrollPane;
 import com.orb.ui.components.NativeFilePicker;
 import com.orb.ui.components.OrbSlider;
@@ -19,7 +20,6 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
@@ -46,6 +46,8 @@ public class SettingsPanel extends JPanel {
     private final OrbSlider opacitySlider;
     private final JLabel opacityValueLabel;
     private final ToggleSwitch snapToggle;
+    private final ToggleSwitch startupToggle;
+    private final ToggleSwitch adminToggle;
 
     private final UIKit.RoundedTextField folderField;
     private final UIKit.RoundedTextField historyField;
@@ -84,6 +86,8 @@ public class SettingsPanel extends JPanel {
         opacitySlider.addChangeListener(e -> opacityValueLabel.setText(opacitySlider.getValue() + "%"));
 
         this.snapToggle = new ToggleSwitch(s.isSnapToEdge(), dark);
+        this.startupToggle = new ToggleSwitch(s.isStartWithWindows(), dark);
+        this.adminToggle = new ToggleSwitch(s.isRunAsAdmin(), dark);
 
         UIKit.RoundedPanel appearanceCard = createCard("Appearance");
         appearanceCard.add(createRow("Theme", themeControl));
@@ -93,6 +97,10 @@ public class SettingsPanel extends JPanel {
         appearanceCard.add(createSliderBlock("Idle opacity", opacityValueLabel, opacitySlider));
         appearanceCard.add(Box.createVerticalStrut(10));
         appearanceCard.add(createRow("Snap to edge", snapToggle));
+        appearanceCard.add(Box.createVerticalStrut(10));
+        appearanceCard.add(createRow("Start with Windows", startupToggle));
+        appearanceCard.add(Box.createVerticalStrut(10));
+        appearanceCard.add(createRow("Run as administrator", adminToggle));
 
         // 2. Card: Storage
         this.folderField = new UIKit.RoundedTextField("Pictures/OrbScreenshots", dark);
@@ -271,9 +279,12 @@ public class SettingsPanel extends JPanel {
         }
 
         try {
+            boolean wantAdminNow = adminToggle.isSelected() && !WindowsStartupHelper.isRunningAsAdmin();
             settingsService.updateAndSave(
                     themeControl.isDarkSelected(),
                     snapToggle.isSelected(),
+                    startupToggle.isSelected(),
+                    adminToggle.isSelected(),
                     sizeSlider.getValue(),
                     opacitySlider.getValue(),
                     folderField.getText(),
@@ -282,6 +293,10 @@ public class SettingsPanel extends JPanel {
                     dropperSizeField.getText(),
                     states
             );
+            if (wantAdminNow && WindowsStartupHelper.relaunchAsAdminIfInstalled()) {
+                System.exit(0);
+                return;
+            }
             NotificationHelper.showSuccess(this, "Settings Saved", "Preferences updated");
             if (onApplied != null) {
                 onApplied.run();
@@ -317,6 +332,8 @@ public class SettingsPanel extends JPanel {
             sizeSlider.setValue(s.getOrbSize());
             opacitySlider.setValue(Math.round(s.getIdleOpacity() * 100f));
             snapToggle.setSelected(s.isSnapToEdge());
+            startupToggle.setSelected(s.isStartWithWindows());
+            adminToggle.setSelected(s.isRunAsAdmin());
             folderField.setText(s.getScreenshotFolder());
             historyField.setText(String.valueOf(s.getClipboardMaxHistory()));
             dropperFilesField.setText(String.valueOf(s.getDropperMaxFiles()));

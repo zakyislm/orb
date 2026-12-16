@@ -3,6 +3,7 @@ package com.orb.ui.shell;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.util.SystemInfo;
 import com.orb.ui.components.ModalHeader;
+import com.orb.ui.components.UIKit;
 import com.orb.ui.theme.OrbTheme;
 import com.orb.ui.theme.ThemeManager;
 
@@ -47,6 +48,7 @@ public class ModalWindow extends JDialog {
         this.dark = ThemeManager.isDarkMode();
 
         setAlwaysOnTop(true);
+        setIconImages(UIKit.appIcons());
         setBackground(OrbTheme.surfaceModal(dark));
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setResizable(false);

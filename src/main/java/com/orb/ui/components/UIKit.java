@@ -4,6 +4,7 @@ import com.formdev.flatlaf.extras.FlatSVGIcon;
 import com.formdev.flatlaf.fonts.inter.FlatInterFont;
 import com.orb.ui.theme.OrbTheme;
 
+import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -17,6 +18,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.FocusAdapter;
@@ -25,7 +27,12 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.font.TextAttribute;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -108,6 +115,50 @@ public final class UIKit {
             }
         }
         return preferred;
+    }
+
+    private static List<Image> cachedAppIcons;
+
+    /**
+     * Memuat daftar ikon aplikasi Orb multi-ukuran (16, 24, 32, 48, 64, 128, 256 px)
+     * untuk taskbar, Alt+Tab, dan seluruh jendela modal.
+     */
+    public static List<Image> appIcons() {
+        if (cachedAppIcons != null) {
+            return cachedAppIcons;
+        }
+        URL url = UIKit.class.getClassLoader().getResource("icons/orb-icon.png");
+        if (url == null) {
+            cachedAppIcons = Collections.emptyList();
+            return cachedAppIcons;
+        }
+        try {
+            BufferedImage base = ImageIO.read(url);
+            if (base == null) {
+                cachedAppIcons = Collections.emptyList();
+                return cachedAppIcons;
+            }
+            int[] sizes = {16, 24, 32, 48, 64, 128, 256};
+            List<Image> list = new ArrayList<>(sizes.length);
+            for (int s : sizes) {
+                if (s == base.getWidth() && s == base.getHeight()) {
+                    list.add(base);
+                } else {
+                    BufferedImage scaled = new BufferedImage(s, s, BufferedImage.TYPE_INT_ARGB);
+                    Graphics2D g2 = scaled.createGraphics();
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.drawImage(base, 0, 0, s, s, null);
+                    g2.dispose();
+                    list.add(scaled);
+                }
+            }
+            cachedAppIcons = Collections.unmodifiableList(list);
+        } catch (IOException ex) {
+            cachedAppIcons = Collections.emptyList();
+        }
+        return cachedAppIcons;
     }
 
     /**

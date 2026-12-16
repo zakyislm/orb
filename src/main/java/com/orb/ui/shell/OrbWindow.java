@@ -115,6 +115,8 @@ public class OrbWindow extends JFrame {
         this.settingsService = settingsService;
         this.registry = registry;
 
+        setTitle("Orb");
+        setIconImages(UIKit.appIcons());
         setUndecorated(true);
         setType(Window.Type.UTILITY);
         setAlwaysOnTop(true);

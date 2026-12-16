@@ -6,6 +6,7 @@ import com.google.gson.JsonSyntaxException;
 import com.orb.core.contracts.FeatureModule;
 import com.orb.core.contracts.Persistable;
 import com.orb.core.exception.SettingsStorageException;
+import com.orb.core.utils.WindowsStartupHelper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,8 @@ public class SettingsService implements Persistable {
     public void updateAndSave(
             boolean darkMode,
             boolean snapToEdge,
+            boolean startWithWindows,
+            boolean runAsAdmin,
             int orbSize,
             int idleOpacityPercent,
             String screenshotFolder,
@@ -65,6 +68,8 @@ public class SettingsService implements Persistable {
         AppSettings candidate = AppSettings.createDefault();
         candidate.setDarkMode(darkMode);
         candidate.setSnapToEdge(snapToEdge);
+        candidate.setStartWithWindows(startWithWindows);
+        candidate.setRunAsAdmin(runAsAdmin);
         candidate.setOrbSize(orbSize);
         candidate.setIdleOpacity(opacity);
         candidate.setScreenshotFolder(screenshotFolder);
@@ -72,8 +77,13 @@ public class SettingsService implements Persistable {
         candidate.setDropperMaxFiles(parsedDropperFiles);
         candidate.setDropperMaxSizeMb(parsedDropperSizeMb);
 
+        boolean startupChanged = currentSettings.isStartWithWindows() != candidate.isStartWithWindows()
+                || currentSettings.isRunAsAdmin() != candidate.isRunAsAdmin();
+
         currentSettings.setDarkMode(candidate.isDarkMode());
         currentSettings.setSnapToEdge(candidate.isSnapToEdge());
+        currentSettings.setStartWithWindows(candidate.isStartWithWindows());
+        currentSettings.setRunAsAdmin(candidate.isRunAsAdmin());
         currentSettings.setOrbSize(candidate.getOrbSize());
         currentSettings.setIdleOpacity(candidate.getIdleOpacity());
         currentSettings.setScreenshotFolder(candidate.getScreenshotFolder());
@@ -89,6 +99,12 @@ public class SettingsService implements Persistable {
             }
         }
 
+        if (startupChanged) {
+            WindowsStartupHelper.configureStartup(
+                    currentSettings.isStartWithWindows(),
+                    currentSettings.isRunAsAdmin()
+            );
+        }
         save();
     }
 
@@ -100,6 +116,7 @@ public class SettingsService implements Persistable {
                 currentSettings.setFeatureEnabled(module.getId(), true);
             }
         }
+        WindowsStartupHelper.configureStartup(false, false);
         save();
     }
 
@@ -132,12 +149,18 @@ public class SettingsService implements Persistable {
     public void load() throws SettingsStorageException {
         if (!Files.exists(settingsFile)) {
             currentSettings = AppSettings.createDefault();
+            currentSettings.setStartWithWindows(WindowsStartupHelper.isRegistered());
+            currentSettings.setRunAsAdmin(WindowsStartupHelper.isAdminTaskRegistered() || WindowsStartupHelper.isRunningAsAdmin());
             return;
         }
         try {
             String json = Files.readString(settingsFile, StandardCharsets.UTF_8);
             AppSettings loaded = gson.fromJson(json, AppSettings.class);
             currentSettings = loaded != null ? loaded : AppSettings.createDefault();
+            currentSettings.setStartWithWindows(WindowsStartupHelper.isRegistered());
+            if (WindowsStartupHelper.isAdminTaskRegistered()) {
+                currentSettings.setRunAsAdmin(true);
+            }
         } catch (IOException | JsonSyntaxException ex) {
             throw new SettingsStorageException("Failed to read settings from " + settingsFile, ex);
         }

@@ -1,4 +1,6 @@
 target/
+dist/
+.codegraph/
 .idea/
 *.iml
 .vscode/

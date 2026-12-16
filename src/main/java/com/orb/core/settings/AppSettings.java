@@ -21,6 +21,8 @@ public class AppSettings {
     private int orbSize = 56;
     private float idleOpacity = 0.65f;
     private boolean snapToEdge = false;
+    private boolean startWithWindows = false;
+    private boolean runAsAdmin = false;
 
     private String screenshotFolder = Paths.get(System.getProperty("user.home"), "Pictures", "OrbScreenshots").toString();
     private int clipboardMaxHistory = 10;
@@ -70,6 +72,22 @@ public class AppSettings {
 
     public void setSnapToEdge(boolean snapToEdge) {
         this.snapToEdge = snapToEdge;
+    }
+
+    public boolean isStartWithWindows() {
+        return startWithWindows;
+    }
+
+    public void setStartWithWindows(boolean startWithWindows) {
+        this.startWithWindows = startWithWindows;
+    }
+
+    public boolean isRunAsAdmin() {
+        return runAsAdmin;
+    }
+
+    public void setRunAsAdmin(boolean runAsAdmin) {
+        this.runAsAdmin = runAsAdmin;
     }
 
     public String getScreenshotFolder() {
@@ -151,6 +169,8 @@ public class AppSettings {
         this.orbSize = defaults.orbSize;
         this.idleOpacity = defaults.idleOpacity;
         this.snapToEdge = defaults.snapToEdge;
+        this.startWithWindows = defaults.startWithWindows;
+        this.runAsAdmin = defaults.runAsAdmin;
         this.screenshotFolder = defaults.screenshotFolder;
         this.clipboardMaxHistory = defaults.clipboardMaxHistory;
         this.dropperMaxFiles = defaults.dropperMaxFiles;
