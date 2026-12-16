@@ -49,6 +49,7 @@ import java.util.List;
  *
  * Setelah file ini selesai, lanjut buka dan jalankan: ClipboardTestRunner.java
  */
+
 public class ClipboardManager implements Clearable {
     private final Deque<ClipboardEntry> history = new ArrayDeque<>();
     private int maxHistory;
@@ -69,17 +70,40 @@ public class ClipboardManager implements Clearable {
     }
 
     public void addEntry(ClipboardEntry entry) {
-        // todo: validasi entry, tambahkan di depan deque, lalu buang item terlama jika melebihi maxHistory.
-        throw new UnsupportedOperationException("Belum diimplementasikan: ClipboardManager.addEntry()");
+        if (entry == null) {
+            throw new IllegalArgumentException("Entry clipboard tidak boleh null.");
+        }
+        history.addFirst(entry);
+        while (history.size() > maxHistory) {
+            boolean removed = false;
+            Iterator<ClipboardEntry> it = history.descendingIterator();
+            while (it.hasNext()) {
+                if (!it.next().isPinned()) {
+                    it.remove();
+                    removed = true;
+                    break;
+                }
+            }
+            if (!removed) {
+                break;
+            }
+        }
     }
 
     public List<ClipboardEntry> search(String keyword) {
-        // todo: filter seluruh item di history memakai entry.matchesQuery(keyword) lalu kembalikan List hasilnya.
-        throw new UnsupportedOperationException("Belum diimplementasikan: ClipboardManager.search()");
+        List<ClipboardEntry> result = new ArrayList<>();
+        for (ClipboardEntry entry : history) {
+            if (entry.matchesQuery(keyword)) {
+                result.add(entry);
+            }
+        }
+        return Collections.unmodifiableList(result);
     }
 
     public boolean togglePin(String id) {
-        // todo: cari entry berdasarkan id lalu balik nilai pinned-nya.
+        if (id == null || id.isBlank()) {
+            return false;
+        }
         for (ClipboardEntry entry : history) {
             if (entry.getId().equals(id)) {
                 entry.setPinned(!entry.isPinned());
@@ -90,13 +114,25 @@ public class ClipboardManager implements Clearable {
     }
 
     public void copyBackToSystem(ClipboardEntry entry) throws ClipboardAccessException {
-        // todo: validasi entry, kirim entry.toTransferable() ke system clipboard, tangkap IllegalStateException.
-        throw new UnsupportedOperationException("Belum diimplementasikan: ClipboardManager.copyBackToSystem()");
+        if (entry == null) {
+            throw new ClipboardAccessException("Item clipboard tidak boleh null.");
+        }
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(entry.toTransferable(), null);
+        } catch (IllegalStateException ex) {
+            throw new ClipboardAccessException("Clipboard sistem sedang sibuk atau tidak dapat diakses.", ex);
+        }
     }
 
     public void copyRawTextToSystem(String text) throws ClipboardAccessException {
-        // todo: salin simbol atau teks langsung ke system clipboard memakai new StringSelection(text).
-        throw new UnsupportedOperationException("Belum diimplementasikan: ClipboardManager.copyRawTextToSystem()");
+        if (text == null || text.isBlank()) {
+            throw new ClipboardAccessException("Teks atau simbol tidak boleh kosong.");
+        }
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+        } catch (IllegalStateException ex) {
+            throw new ClipboardAccessException("Clipboard sistem sedang sibuk atau tidak dapat diakses.", ex);
+        }
     }
 
     public boolean removeEntry(String id) {
@@ -107,7 +143,9 @@ public class ClipboardManager implements Clearable {
     }
 
     public boolean updateTextEntry(String id, String newText) {
-        // todo: cari TextClipboardEntry berdasarkan id lalu perbarui isinya memakai setText(newText).
+        if (id == null || id.isBlank()) {
+            return false;
+        }
         for (ClipboardEntry entry : history) {
             if (entry.getId().equals(id) && entry instanceof TextClipboardEntry textEntry) {
                 textEntry.setText(newText);

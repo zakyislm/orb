@@ -22,14 +22,23 @@ import java.util.Set;
  *
  * Setelah file ini selesai, lanjut buka: service/ClipboardManager.java
  */
+
 public class SymbolCatalog {
     private final Map<String, List<String>> categories = new LinkedHashMap<>();
 
     public SymbolCatalog() {
-        // todo: tambahkan atau lengkapi kategori emoji, simbol unicode, dan kaomoji sesuai kebutuhan.
-        categories.put("Emojis", List.of("😀", "😂", "👍", "🙏", "🔥", "🎉", "❤️", "✨", "🚀", "💡", "✅", "⚡"));
-        categories.put("Arrows & Math", List.of("→", "←", "↑", "↓", "✓", "×", "±", "°", "∞", "•", "≈", "≠"));
-        categories.put("Kaomoji", List.of("¯\\_(ツ)_/¯", "(•_•)", "(づ｡◕‿‿◕｡)づ", "(╯°□°)╯︵ ┻━┻", "(¬_¬)", "(ᵔᴥᵔ)"));
+        categories.put("Emojis", List.of(
+                "😀", "😂", "😍", "🥳", "😎", "🤔", "👍", "🙏", "🔥", "🎉", "❤️", "✨", "🚀", "💡", "✅", "⚡"
+        ));
+        categories.put("Arrows & Math", List.of(
+                "→", "←", "↑", "↓", "↔", "⇒", "✓", "✗", "×", "÷", "±", "°", "∞", "•", "≈", "≠", "≤", "≥"
+        ));
+        categories.put("Currency", List.of(
+                "Rp", "$", "€", "£", "¥", "₩", "₿", "¢"
+        ));
+        categories.put("Kaomoji", List.of(
+                "¯\\_(ツ)_/¯", "(•_•)", "(づ｡◕‿‿◕｡)づ", "(╯°□°)╯︵ ┻━┻", "(¬_¬)", "(ᵔᴥᵔ)", "(•‿•)", "(ಥ﹏ಥ)"
+        ));
     }
 
     public Set<String> getCategories() {

@@ -22,11 +22,15 @@ import java.util.Locale;
  *
  * Setelah file ini selesai, lanjut buka: model/SymbolCatalog.java
  */
+
 public class ImageClipboardEntry extends ClipboardEntry {
     private final Image image;
 
     public ImageClipboardEntry(Image image) {
-        // todo: validasi image tidak boleh null, lempar IllegalArgumentException jika null.
+        super();
+        if (image == null) {
+            throw new IllegalArgumentException("Gambar clipboard tidak boleh null.");
+        }
         this.image = image;
     }
 

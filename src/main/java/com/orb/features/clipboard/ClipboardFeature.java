@@ -19,6 +19,7 @@ import javax.swing.JPanel;
  * - Aktifkan ClipboardWatcher di method onAppStart() dengan interval 800 ms agar salinan Ctrl+C
  *   Windows otomatis masuk ke ClipboardManager.
  */
+
 public class ClipboardFeature extends AbstractFeatureModule {
     private final ClipboardManager manager;
     private final SymbolCatalog symbolCatalog = new SymbolCatalog();
@@ -32,7 +33,12 @@ public class ClipboardFeature extends AbstractFeatureModule {
 
     @Override
     public void onAppStart() {
-        // todo: aktifkan ClipboardWatcher di sini setelah ClipboardManager.addEntry() selesai.
+        watcher = new ClipboardWatcher(
+                800,
+                text -> manager.addEntry(new TextClipboardEntry(text)),
+                image -> manager.addEntry(new ImageClipboardEntry(image))
+        );
+        watcher.start();
     }
 
     @Override

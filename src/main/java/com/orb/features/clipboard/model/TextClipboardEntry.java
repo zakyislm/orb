@@ -25,11 +25,15 @@ import java.util.Locale;
  *
  * Setelah file ini selesai, lanjut buka: model/ImageClipboardEntry.java
  */
+
 public class TextClipboardEntry extends ClipboardEntry {
     private String text;
 
     public TextClipboardEntry(String text) {
-        // todo: validasi text tidak boleh null atau blank, lempar IllegalArgumentException jika tidak valid.
+        super();
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("Teks clipboard tidak boleh null atau kosong.");
+        }
         this.text = text;
     }
 
@@ -51,8 +55,11 @@ public class TextClipboardEntry extends ClipboardEntry {
 
     @Override
     public String getPreviewText() {
-        // todo: bersihkan newline jadi spasi, lalu potong jika panjang lebih dari 60 karakter + "...".
-        throw new UnsupportedOperationException("Belum diimplementasikan: TextClipboardEntry.getPreviewText()");
+        String cleaned = text.replaceAll("\\s+", " ").trim();
+        if (cleaned.length() > 60) {
+            return cleaned.substring(0, 60) + "...";
+        }
+        return cleaned;
     }
 
     @Override
@@ -62,7 +69,9 @@ public class TextClipboardEntry extends ClipboardEntry {
 
     @Override
     public boolean matchesQuery(String keyword) {
-        // todo: kembalikan true jika keyword kosong, selain itu cek kecocokan case-insensitive.
-        throw new UnsupportedOperationException("Belum diimplementasikan: TextClipboardEntry.matchesQuery()");
+        if (keyword == null || keyword.isBlank()) {
+            return true;
+        }
+        return text.toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT).trim());
     }
 }
