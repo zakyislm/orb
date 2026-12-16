@@ -81,6 +81,7 @@ public final class ToastManager {
         boolean dark = ThemeManager.isDarkMode();
         JWindow toast = new JWindow();
         toast.setAlwaysOnTop(true);
+        toast.setFocusableWindowState(false);
         toast.setBackground(OrbTheme.surfaceModal(dark));
 
         JPanel root = new JPanel(new BorderLayout()) {

@@ -89,6 +89,7 @@ public class OrbWindow extends JFrame {
     private float animationStartProgress;
     private Runnable pendingCollapseAction;
     private final Timer animationTimer;
+    private final Timer autoCollapseTimer;
 
     private int orbVisualX;
     private int orbVisualY;
@@ -117,6 +118,7 @@ public class OrbWindow extends JFrame {
         setUndecorated(true);
         setType(Window.Type.UTILITY);
         setAlwaysOnTop(true);
+        setFocusableWindowState(false);
         setBackground(new Color(0, 0, 0, 0));
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
 
@@ -135,6 +137,12 @@ public class OrbWindow extends JFrame {
         setContentPane(surfacePanel);
 
         this.animationTimer = new Timer(FRAME_DELAY_MS, e -> stepAnimation());
+        this.autoCollapseTimer = new Timer(2200, e -> {
+            if (state == ViewState.EXPANDED && !contextMenu.isVisible()) {
+                collapseToOrb();
+            }
+        });
+        this.autoCollapseTimer.setRepeats(false);
         attachListeners();
 
         placeInitialPosition();
@@ -198,6 +206,7 @@ public class OrbWindow extends JFrame {
             @Override
             public void mouseEntered(MouseEvent e) {
                 orbHovered = true;
+                autoCollapseTimer.stop();
                 updateHoverState(e.getPoint());
                 surfacePanel.repaint();
             }
@@ -206,6 +215,9 @@ public class OrbWindow extends JFrame {
             public void mouseExited(MouseEvent e) {
                 orbHovered = false;
                 hoveredItemIndex = -1;
+                if (state == ViewState.EXPANDED && !contextMenu.isVisible()) {
+                    autoCollapseTimer.restart();
+                }
                 surfacePanel.repaint();
             }
 
@@ -394,11 +406,11 @@ public class OrbWindow extends JFrame {
         focusedItemIndex = -1;
         hoveredItemIndex = -1;
         state = ViewState.EXPANDING;
+        autoCollapseTimer.stop();
         animationStartProgress = progress;
         animationStartNanos = System.nanoTime();
         animationTimer.start();
         toFront();
-        requestFocus();
     }
 
     private void collapseToOrb() {
@@ -656,6 +668,10 @@ public class OrbWindow extends JFrame {
             default -> 384;
         };
         ModalWindow modal = new ModalWindow(feature.getIconText(), feature.getDisplayName(), feature.createContentPanel(), width);
+        if ("clipboard".equals(feature.getId())) {
+            // Biarkan fokus tetap di kolom ketik aplikasi lain agar klik Emoji/Symbol/Kaomoji langsung ter-insert
+            modal.setFocusableWindowState(false);
+        }
         activeModal = modal;
         modal.addWindowListener(new WindowAdapter() {
             @Override

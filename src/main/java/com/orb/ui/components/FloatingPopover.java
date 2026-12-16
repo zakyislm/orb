@@ -53,6 +53,7 @@ public final class FloatingPopover {
         this.owner = owner;
         this.window = new JWindow(owner);
         this.window.setAlwaysOnTop(true);
+        this.window.setFocusableWindowState(false);
         this.window.setBackground(new Color(0, 0, 0, 0));
 
         JPanel shell = new JPanel(new BorderLayout()) {

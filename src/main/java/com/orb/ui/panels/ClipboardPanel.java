@@ -145,7 +145,7 @@ public class ClipboardPanel extends JPanel {
             case SYMBOLS -> buildCategorizedPickerView(
                     "symbols", "Search symbols...", catalog.getSymbolGroups(), 7, 34, false, UIKit.symbolFont());
             case KAOMOJI -> buildCategorizedPickerView(
-                    "kaomoji", "Search kaomoji...", catalog.getKaomojiGroups(), 2, 34, true, UIKit.kaomojiFont());
+                    "kaomoji", "Search kaomoji...", catalog.getKaomojiGroups(), 3, 34, false, UIKit.kaomojiFont());
         };
         mainHost.add(view, BorderLayout.CENTER);
         mainHost.revalidate();
@@ -175,6 +175,7 @@ public class ClipboardPanel extends JPanel {
         JPanel listCol = createMainColumn();
         UIKit.RoundedTextField searchField = new UIKit.RoundedTextField("Search clipboard...", dark);
         searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
+        enableFocusOnSearchClick(searchField);
 
         JPanel entriesContainer = new JPanel();
         entriesContainer.setOpaque(false);
@@ -227,6 +228,7 @@ public class ClipboardPanel extends JPanel {
         JPanel body = createMainColumn();
         UIKit.RoundedTextField searchField = new UIKit.RoundedTextField(placeholder, dark);
         searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
+        enableFocusOnSearchClick(searchField);
 
         JPanel sectionsHolder = new JPanel();
         sectionsHolder.setOpaque(false);
@@ -374,9 +376,26 @@ public class ClipboardPanel extends JPanel {
     }
 
     /**
+     * Hanya mengaktifkan fokus jendela Clipboard saat pengguna benar-benar mengklik kolom pencarian,
+     * sehingga klik biasa di panel Emoji/Symbol/Kaomoji tidak mengambil fokus dari kolom ketik aktif.
+     */
+    private void enableFocusOnSearchClick(UIKit.RoundedTextField searchField) {
+        searchField.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                Window owner = SwingUtilities.getWindowAncestor(ClipboardPanel.this);
+                if (owner != null && !owner.getFocusableWindowState()) {
+                    owner.setFocusableWindowState(true);
+                    owner.toFront();
+                }
+                searchField.requestFocusInWindow();
+            }
+        });
+    }
+
+    /**
      * Memasukkan Emoji/Symbol/Kaomoji langsung ke kolom input Windows yang aktif
-     * (menutup modal agar fokus kembali ke aplikasi sebelumnya lalu mengirim Ctrl+V),
-     * tanpa mengotori riwayat Clipboard History.
+     * tanpa mencuri fokus input apabila modal tidak sedang memegang fokus pencarian.
      */
     private void insertSymbolIntoActiveInput(String tabKey, String symbol) {
         try {
@@ -387,13 +406,17 @@ public class ClipboardPanel extends JPanel {
             manager.copyRawTextToSystem(symbol);
 
             Window owner = SwingUtilities.getWindowAncestor(this);
-            if (owner instanceof ModalWindow modal) {
-                modal.disposeImmediately();
-            } else if (owner != null) {
-                owner.dispose();
+            boolean stoleFocus = owner != null && owner.getFocusableWindowState();
+            if (stoleFocus) {
+                if (owner instanceof ModalWindow modal) {
+                    modal.disposeImmediately();
+                } else {
+                    owner.dispose();
+                }
             }
 
-            Timer pasteTimer = new Timer(115, ev -> sendSystemPaste());
+            int delayMs = stoleFocus ? 115 : 25;
+            Timer pasteTimer = new Timer(delayMs, ev -> sendSystemPaste());
             pasteTimer.setRepeats(false);
             pasteTimer.start();
         } catch (ClipboardAccessException ex) {
