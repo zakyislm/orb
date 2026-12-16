@@ -85,7 +85,29 @@ public final class UIKit {
     }
 
     public static Font kaomojiFont() {
-        return new Font(OrbTheme.FONT_FAMILY, Font.PLAIN, 11);
+        return uiFont(false, 12f);
+    }
+
+    /**
+     * Universal glyph font resolver: memilih font pertama dalam rantai fallback Windows
+     * yang benar-benar memiliki seluruh glyph pada teks (canDisplayUpTo == -1) agar
+     * tidak pernah muncul kotak tofu (▯).
+     */
+    public static Font resolveSymbolFont(String text, Font preferred) {
+        Font[] chain = new Font[]{
+                preferred,
+                new Font("Segoe UI Symbol", Font.PLAIN, preferred.getSize()),
+                new Font("Segoe UI", Font.PLAIN, preferred.getSize()),
+                new Font("Cambria Math", Font.PLAIN, preferred.getSize()),
+                new Font("Segoe UI Emoji", Font.PLAIN, preferred.getSize()),
+                new Font(Font.SANS_SERIF, Font.PLAIN, preferred.getSize())
+        };
+        for (Font candidate : chain) {
+            if (candidate != null && candidate.canDisplayUpTo(text) == -1) {
+                return candidate;
+            }
+        }
+        return preferred;
     }
 
     /**

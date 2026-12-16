@@ -29,7 +29,7 @@ public class ImageClipboardEntry extends ClipboardEntry {
     public ImageClipboardEntry(Image image) {
         super();
         if (image == null) {
-            throw new IllegalArgumentException("Gambar clipboard tidak boleh null.");
+            throw new IllegalArgumentException("Clipboard image cannot be null.");
         }
         this.image = image;
     }
@@ -45,7 +45,7 @@ public class ImageClipboardEntry extends ClipboardEntry {
 
     @Override
     public String getPreviewText() {
-        return "Gambar " + image.getWidth(null) + "x" + image.getHeight(null) + " px";
+        return "Image " + image.getWidth(null) + "x" + image.getHeight(null) + " px";
     }
 
     @Override

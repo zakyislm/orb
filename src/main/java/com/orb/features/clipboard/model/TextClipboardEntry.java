@@ -32,7 +32,7 @@ public class TextClipboardEntry extends ClipboardEntry {
     public TextClipboardEntry(String text) {
         super();
         if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException("Teks clipboard tidak boleh null atau kosong.");
+            throw new IllegalArgumentException("Clipboard text cannot be empty.");
         }
         this.text = text;
     }

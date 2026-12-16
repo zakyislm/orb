@@ -1,6 +1,7 @@
 package com.orb.ui.panels;
 
 import com.orb.core.settings.AppSettings;
+import com.orb.core.utils.ClipboardWatcher;
 import com.orb.core.utils.NotificationHelper;
 import com.orb.features.clipboard.exception.ClipboardAccessException;
 import com.orb.features.clipboard.model.ClipboardEntry;
@@ -12,6 +13,7 @@ import com.orb.ui.components.CustomScrollPane;
 import com.orb.ui.components.ItemActionMenu;
 import com.orb.ui.components.TileCard;
 import com.orb.ui.components.UIKit;
+import com.orb.ui.shell.ModalWindow;
 import com.orb.ui.shell.QuickPreviewDialog;
 import com.orb.ui.theme.OrbTheme;
 import com.orb.ui.theme.ThemeManager;
@@ -23,8 +25,11 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import java.awt.AWTException;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -37,18 +42,22 @@ import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.Robot;
+import java.awt.Window;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 
 /**
- * Anggota 1: panel Clipboard Manager solid 360x264 (sidebar rail 48px dengan 5 tab:
+ * Anggota 1: panel Clipboard Manager solid 360x284 (sidebar rail 48px dengan 5 tab:
  * Favorites, History, Emojis, Symbols, Kaomoji; layout kronologis campuran maks 3 tile
- * + teks full-width; menu titik 3; serta modal Edit Text).
+ * + teks full-width; katalog scrollable berkategori ala WhatsApp dengan Recent; serta
+ * auto-insert langsung ke input aktif saat Emoji/Symbol/Kaomoji diklik).
  *
  * Seluruh logika penyimpanan/pencarian/salin didelegasikan ke ClipboardManager (Anggota 3).
  */
@@ -59,6 +68,7 @@ public class ClipboardPanel extends JPanel {
 
     private final ClipboardManager manager;
     private final SymbolCatalog catalog;
+    private final ClipboardWatcher watcher;
     private final boolean dark;
 
     private Tab activeTab = Tab.HISTORY;
@@ -66,13 +76,18 @@ public class ClipboardPanel extends JPanel {
     private final JPanel mainHost;
 
     public ClipboardPanel(ClipboardManager manager, SymbolCatalog catalog, AppSettings settings) {
+        this(manager, catalog, settings, null);
+    }
+
+    public ClipboardPanel(ClipboardManager manager, SymbolCatalog catalog, AppSettings settings, ClipboardWatcher watcher) {
         this.manager = manager;
         this.catalog = catalog;
+        this.watcher = watcher;
         this.dark = ThemeManager.isDarkMode();
 
         setOpaque(false);
         setLayout(new BorderLayout());
-        setPreferredSize(new Dimension(360, 264));
+        setPreferredSize(new Dimension(360, 284));
 
         add(buildSidebar(), BorderLayout.WEST);
 
@@ -94,7 +109,7 @@ public class ClipboardPanel extends JPanel {
         };
         sidebar.setOpaque(false);
         sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
-        sidebar.setPreferredSize(new Dimension(48, 264));
+        sidebar.setPreferredSize(new Dimension(48, 284));
         sidebar.setBorder(BorderFactory.createEmptyBorder(12, 8, 12, 8));
 
         RailButton favBtn = new RailButton(Tab.FAVORITES, "star", null, "Favorites");
@@ -125,9 +140,12 @@ public class ClipboardPanel extends JPanel {
         JComponent view = switch (tab) {
             case FAVORITES -> buildFavoritesView();
             case HISTORY -> buildHistoryView();
-            case EMOJIS -> buildSymbolGridView("Search emojis...", findCategory("Emojis", "Emoji"), 6, false, UIKit.emojiFont());
-            case SYMBOLS -> buildSymbolGridView("Search symbols...", findCategory("Arrows & Math", "Panah dan simbol"), 6, true, UIKit.symbolFont());
-            case KAOMOJI -> buildKaomojiView();
+            case EMOJIS -> buildCategorizedPickerView(
+                    "emojis", "Search emojis...", catalog.getEmojiGroups(), 7, 36, false, UIKit.emojiFont());
+            case SYMBOLS -> buildCategorizedPickerView(
+                    "symbols", "Search symbols...", catalog.getSymbolGroups(), 7, 34, false, UIKit.symbolFont());
+            case KAOMOJI -> buildCategorizedPickerView(
+                    "kaomoji", "Search kaomoji...", catalog.getKaomojiGroups(), 2, 34, true, UIKit.kaomojiFont());
         };
         mainHost.add(view, BorderLayout.CENTER);
         mainHost.revalidate();
@@ -191,6 +209,211 @@ public class ClipboardPanel extends JPanel {
 
         root.add(new CustomScrollPane(listCol, dark), BorderLayout.CENTER);
         return root;
+    }
+
+    /**
+     * Tampilan picker scrollable berkategori ala WhatsApp: bagian Recent di atas
+     * diikuti kategori-kategori berurutan tanpa tab pemisah tambahan.
+     */
+    private JComponent buildCategorizedPickerView(
+            String tabKey,
+            String placeholder,
+            Map<String, List<String>> groups,
+            int cols,
+            int cellHeight,
+            boolean borderedCard,
+            Font tileFont
+    ) {
+        JPanel body = createMainColumn();
+        UIKit.RoundedTextField searchField = new UIKit.RoundedTextField(placeholder, dark);
+        searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel sectionsHolder = new JPanel();
+        sectionsHolder.setOpaque(false);
+        sectionsHolder.setLayout(new BoxLayout(sectionsHolder, BoxLayout.Y_AXIS));
+        sectionsHolder.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        Runnable render = () -> {
+            sectionsHolder.removeAll();
+            String query = searchField.getText() != null ? searchField.getText().trim() : "";
+            boolean hasAnySection = false;
+
+            if (query.isEmpty()) {
+                List<String> recents = catalog.getRecents(tabKey);
+                if (!recents.isEmpty()) {
+                    appendPickerSection(sectionsHolder, "Recent", recents, cols, cellHeight, borderedCard, tileFont, tabKey);
+                    hasAnySection = true;
+                }
+            }
+
+            for (Map.Entry<String, List<String>> entry : groups.entrySet()) {
+                String groupName = entry.getKey();
+                List<String> filtered = entry.getValue().stream()
+                        .filter(sym -> catalog.matchesSearch(sym, groupName, query))
+                        .toList();
+                if (!filtered.isEmpty()) {
+                    if (hasAnySection) {
+                        sectionsHolder.add(Box.createVerticalStrut(10));
+                    }
+                    appendPickerSection(sectionsHolder, groupName, filtered, cols, cellHeight, borderedCard, tileFont, tabKey);
+                    hasAnySection = true;
+                }
+            }
+
+            if (!hasAnySection) {
+                JLabel empty = UIKit.createMutedLabel("No matching results.", dark);
+                empty.setAlignmentX(Component.LEFT_ALIGNMENT);
+                sectionsHolder.add(empty);
+            }
+
+            sectionsHolder.revalidate();
+            sectionsHolder.repaint();
+        };
+
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { render.run(); }
+            @Override public void removeUpdate(DocumentEvent e) { render.run(); }
+            @Override public void changedUpdate(DocumentEvent e) { render.run(); }
+        });
+
+        body.add(searchField);
+        body.add(Box.createVerticalStrut(10));
+        body.add(sectionsHolder);
+        render.run();
+
+        return new CustomScrollPane(body, dark);
+    }
+
+    private void appendPickerSection(
+            JPanel target,
+            String sectionTitle,
+            List<String> items,
+            int cols,
+            int cellHeight,
+            boolean borderedCard,
+            Font tileFont,
+            String tabKey
+    ) {
+        JLabel title = UIKit.createMutedLabel(sectionTitle, dark);
+        title.setFont(UIKit.labelFont());
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        target.add(title);
+        target.add(Box.createVerticalStrut(6));
+
+        int gap = borderedCard ? 6 : 2;
+        int rows = Math.max(1, (int) Math.ceil(items.size() / (double) cols));
+        int totalH = rows * cellHeight + Math.max(0, rows - 1) * gap;
+
+        JPanel grid = new JPanel(new GridLayout(rows, cols, gap, gap));
+        grid.setOpaque(false);
+        grid.setAlignmentX(Component.LEFT_ALIGNMENT);
+        grid.setPreferredSize(new Dimension(280, totalH));
+        grid.setMaximumSize(new Dimension(Integer.MAX_VALUE, totalH));
+
+        for (String sym : items) {
+            grid.add(createPickerCell(sym, tileFont, cellHeight, borderedCard, tabKey));
+        }
+        int remainder = (rows * cols) - items.size();
+        for (int i = 0; i < remainder; i++) {
+            JPanel spacer = new JPanel();
+            spacer.setOpaque(false);
+            grid.add(spacer);
+        }
+        target.add(grid);
+    }
+
+    private JButton createPickerCell(String symbol, Font font, int height, boolean borderedCard, String tabKey) {
+        Font resolvedFont = UIKit.resolveSymbolFont(symbol, font);
+        JButton btn = new JButton(symbol) {
+            private boolean hovered;
+
+            {
+                setFont(resolvedFont);
+                setForeground(OrbTheme.textPrimary(dark));
+                setOpaque(false);
+                setContentAreaFilled(false);
+                setBorderPainted(false);
+                setFocusPainted(false);
+                setMargin(new Insets(0, 0, 0, 0));
+                setBorder(BorderFactory.createEmptyBorder(0, borderedCard ? 4 : 0, 0, borderedCard ? 4 : 0));
+                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                setPreferredSize(new Dimension(borderedCard ? 120 : 36, height));
+                setMinimumSize(new Dimension(28, height));
+                setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
+                addMouseListener(new MouseAdapter() {
+                    @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                    @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                if (borderedCard || hovered) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    RoundRectangle2D shape = new RoundRectangle2D.Float(
+                            0.5f, 0.5f, getWidth() - 1f, getHeight() - 1f, OrbTheme.RADIUS_SM * 2f, OrbTheme.RADIUS_SM * 2f);
+                    if (hovered) {
+                        g2.setColor(OrbTheme.hoverFill(dark));
+                        g2.fill(shape);
+                    } else if (borderedCard) {
+                        g2.setColor(OrbTheme.surfaceCard(dark));
+                        g2.fill(shape);
+                    }
+                    if (borderedCard) {
+                        g2.setColor(OrbTheme.divider(dark));
+                        g2.draw(shape);
+                    }
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
+        btn.addActionListener(e -> insertSymbolIntoActiveInput(tabKey, symbol));
+        return btn;
+    }
+
+    /**
+     * Memasukkan Emoji/Symbol/Kaomoji langsung ke kolom input Windows yang aktif
+     * (menutup modal agar fokus kembali ke aplikasi sebelumnya lalu mengirim Ctrl+V),
+     * tanpa mengotori riwayat Clipboard History.
+     */
+    private void insertSymbolIntoActiveInput(String tabKey, String symbol) {
+        try {
+            catalog.recordRecent(tabKey, symbol);
+            if (watcher != null) {
+                watcher.ignoreNextText(symbol);
+            }
+            manager.copyRawTextToSystem(symbol);
+
+            Window owner = SwingUtilities.getWindowAncestor(this);
+            if (owner instanceof ModalWindow modal) {
+                modal.disposeImmediately();
+            } else if (owner != null) {
+                owner.dispose();
+            }
+
+            Timer pasteTimer = new Timer(115, ev -> sendSystemPaste());
+            pasteTimer.setRepeats(false);
+            pasteTimer.start();
+        } catch (ClipboardAccessException ex) {
+            NotificationHelper.showError(this, "Insert Failed", ex.getMessage());
+        } catch (UnsupportedOperationException ex) {
+            NotificationHelper.showWarning(this, "Service Pending", ex.getMessage());
+        }
+    }
+
+    private void sendSystemPaste() {
+        try {
+            Robot robot = new Robot();
+            robot.keyPress(KeyEvent.VK_CONTROL);
+            robot.keyPress(KeyEvent.VK_V);
+            robot.delay(25);
+            robot.keyRelease(KeyEvent.VK_V);
+            robot.keyRelease(KeyEvent.VK_CONTROL);
+        } catch (AWTException | SecurityException ex) {
+            NotificationHelper.showInfo(this, "Copied to Clipboard", "Press Ctrl+V to paste");
+        }
     }
 
     /**
@@ -315,169 +538,6 @@ public class ClipboardPanel extends JPanel {
         return row;
     }
 
-    private JComponent buildSymbolGridView(String placeholder, List<String> allSymbols, int cols, boolean showSectionTitle, Font tileFont) {
-        JPanel body = createMainColumn();
-        UIKit.RoundedTextField searchField = new UIKit.RoundedTextField(placeholder, dark);
-        searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JPanel gridHolder = new JPanel();
-        gridHolder.setOpaque(false);
-        gridHolder.setLayout(new BoxLayout(gridHolder, BoxLayout.Y_AXIS));
-        gridHolder.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        Runnable render = () -> {
-            gridHolder.removeAll();
-            if (showSectionTitle) {
-                JLabel sub = UIKit.createMutedLabel("Arrows & Math", dark);
-                sub.setAlignmentX(Component.LEFT_ALIGNMENT);
-                gridHolder.add(sub);
-                gridHolder.add(Box.createVerticalStrut(6));
-            }
-            String q = searchField.getText() != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
-            List<String> filtered = allSymbols.stream()
-                    .filter(s -> q.isEmpty() || s.toLowerCase(Locale.ROOT).contains(q))
-                    .toList();
-
-            int rows = Math.max(1, (int) Math.ceil(filtered.size() / (double) cols));
-            int rowH = 38;
-            int totalH = rows * rowH + Math.max(0, rows - 1) * 6;
-            JPanel grid = new JPanel(new GridLayout(rows, cols, 6, 6));
-            grid.setOpaque(false);
-            grid.setAlignmentX(Component.LEFT_ALIGNMENT);
-            grid.setPreferredSize(new Dimension(276, totalH));
-            grid.setMaximumSize(new Dimension(Integer.MAX_VALUE, totalH));
-
-            for (String sym : filtered) {
-                grid.add(createSymbolChip(sym, tileFont, 38));
-            }
-            int remainder = (rows * cols) - filtered.size();
-            for (int i = 0; i < remainder; i++) {
-                JPanel sp = new JPanel();
-                sp.setOpaque(false);
-                grid.add(sp);
-            }
-            gridHolder.add(grid);
-            gridHolder.revalidate();
-            gridHolder.repaint();
-        };
-
-        searchField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { render.run(); }
-            @Override public void removeUpdate(DocumentEvent e) { render.run(); }
-            @Override public void changedUpdate(DocumentEvent e) { render.run(); }
-        });
-
-        body.add(searchField);
-        body.add(Box.createVerticalStrut(10));
-        body.add(gridHolder);
-        render.run();
-
-        return new CustomScrollPane(body, dark);
-    }
-
-    private JComponent buildKaomojiView() {
-        JPanel body = createMainColumn();
-        UIKit.RoundedTextField searchField = new UIKit.RoundedTextField("Search kaomoji...", dark);
-        searchField.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        JPanel listHolder = new JPanel();
-        listHolder.setOpaque(false);
-        listHolder.setLayout(new BoxLayout(listHolder, BoxLayout.Y_AXIS));
-        listHolder.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        List<String> allKaomoji = findCategory("Kaomoji", "Kaomoji");
-        Runnable render = () -> {
-            listHolder.removeAll();
-            String q = searchField.getText() != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
-            List<String> filtered = allKaomoji.stream()
-                    .filter(s -> q.isEmpty() || s.toLowerCase(Locale.ROOT).contains(q))
-                    .toList();
-
-            int rows = Math.max(1, (int) Math.ceil(filtered.size() / 2.0));
-            int rowH = 36;
-            int totalH = rows * rowH + Math.max(0, rows - 1) * 8;
-            JPanel grid = new JPanel(new GridLayout(rows, 2, 8, 8));
-            grid.setOpaque(false);
-            grid.setAlignmentX(Component.LEFT_ALIGNMENT);
-            grid.setPreferredSize(new Dimension(276, totalH));
-            grid.setMaximumSize(new Dimension(Integer.MAX_VALUE, totalH));
-
-            for (String k : filtered) {
-                grid.add(createSymbolChip(k, UIKit.kaomojiFont(), 36));
-            }
-            if (filtered.size() % 2 == 1) {
-                JPanel sp = new JPanel();
-                sp.setOpaque(false);
-                grid.add(sp);
-            }
-            listHolder.add(grid);
-            listHolder.revalidate();
-            listHolder.repaint();
-        };
-
-        searchField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { render.run(); }
-            @Override public void removeUpdate(DocumentEvent e) { render.run(); }
-            @Override public void changedUpdate(DocumentEvent e) { render.run(); }
-        });
-
-        body.add(searchField);
-        body.add(Box.createVerticalStrut(10));
-        body.add(listHolder);
-        render.run();
-
-        return new CustomScrollPane(body, dark);
-    }
-
-    private JButton createSymbolChip(String symbol, Font font, int height) {
-        JButton btn = new JButton(symbol) {
-            private boolean hovered;
-
-            {
-                setFont(font);
-                setForeground(OrbTheme.textPrimary(dark));
-                setOpaque(false);
-                setContentAreaFilled(false);
-                setBorderPainted(false);
-                setFocusPainted(false);
-                setMargin(new Insets(0, 0, 0, 0));
-                setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 4));
-                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                setPreferredSize(new Dimension(40, height));
-                setMinimumSize(new Dimension(32, height));
-                setMaximumSize(new Dimension(Integer.MAX_VALUE, height));
-                addMouseListener(new MouseAdapter() {
-                    @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
-                    @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
-                });
-            }
-
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                RoundRectangle2D shape = new RoundRectangle2D.Float(0.5f, 0.5f, getWidth() - 1f, getHeight() - 1f, OrbTheme.RADIUS_SM * 2f, OrbTheme.RADIUS_SM * 2f);
-                g2.setColor(hovered ? OrbTheme.hoverFill(dark) : OrbTheme.surfaceCard(dark));
-                g2.fill(shape);
-                g2.setColor(OrbTheme.divider(dark));
-                g2.draw(shape);
-                g2.dispose();
-                super.paintComponent(g);
-            }
-        };
-        btn.addActionListener(e -> {
-            try {
-                manager.copyRawTextToSystem(symbol);
-                NotificationHelper.showInfo(this, "Copied to Clipboard", symbol);
-            } catch (ClipboardAccessException ex) {
-                NotificationHelper.showError(this, "Copy Failed", ex.getMessage());
-            } catch (UnsupportedOperationException ex) {
-                NotificationHelper.showWarning(this, "Service Pending", ex.getMessage());
-            }
-        });
-        return btn;
-    }
-
     private JPanel createMainColumn() {
         JPanel p = new JPanel();
         p.setOpaque(false);
@@ -499,6 +559,13 @@ public class ClipboardPanel extends JPanel {
 
     private void copyEntry(ClipboardEntry entry) {
         try {
+            if (watcher != null) {
+                if (entry instanceof TextClipboardEntry textEntry) {
+                    watcher.ignoreNextText(textEntry.getText());
+                } else if (entry instanceof ImageClipboardEntry imgEntry) {
+                    watcher.ignoreNextImage(imgEntry.getImage());
+                }
+            }
             manager.copyBackToSystem(entry);
             NotificationHelper.showInfo(this, "Copied to Clipboard", "Ready to paste anywhere");
         } catch (ClipboardAccessException ex) {
@@ -531,14 +598,6 @@ public class ClipboardPanel extends JPanel {
         g.drawImage(img, 0, 0, null);
         g.dispose();
         return bi;
-    }
-
-    private List<String> findCategory(String primary, String fallback) {
-        List<String> list = catalog.getSymbolsByCategory(primary);
-        if (!list.isEmpty()) {
-            return list;
-        }
-        return catalog.getSymbolsByCategory(fallback);
     }
 
     private String safePreview(ClipboardEntry entry) {

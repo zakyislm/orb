@@ -50,6 +50,6 @@ public class ClipboardFeature extends AbstractFeatureModule {
 
     @Override
     public JPanel createContentPanel() {
-        return new ClipboardPanel(manager, symbolCatalog, getSettings());
+        return new ClipboardPanel(manager, symbolCatalog, getSettings(), watcher);
     }
 }

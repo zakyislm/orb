@@ -64,14 +64,14 @@ public class ClipboardManager implements Clearable {
 
     public void setMaxHistory(int maxHistory) {
         if (maxHistory < 1) {
-            throw new IllegalArgumentException("Nilai maxHistory minimal 1.");
+            throw new IllegalArgumentException("Clipboard maxHistory must be at least 1.");
         }
         this.maxHistory = maxHistory;
     }
 
     public void addEntry(ClipboardEntry entry) {
         if (entry == null) {
-            throw new IllegalArgumentException("Entry clipboard tidak boleh null.");
+            throw new IllegalArgumentException("Clipboard entry cannot be null.");
         }
         history.addFirst(entry);
         while (history.size() > maxHistory) {
@@ -115,23 +115,23 @@ public class ClipboardManager implements Clearable {
 
     public void copyBackToSystem(ClipboardEntry entry) throws ClipboardAccessException {
         if (entry == null) {
-            throw new ClipboardAccessException("Item clipboard tidak boleh null.");
+            throw new ClipboardAccessException("Clipboard item cannot be null.");
         }
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(entry.toTransferable(), null);
         } catch (IllegalStateException ex) {
-            throw new ClipboardAccessException("Clipboard sistem sedang sibuk atau tidak dapat diakses.", ex);
+            throw new ClipboardAccessException("System clipboard is busy or unavailable.", ex);
         }
     }
 
     public void copyRawTextToSystem(String text) throws ClipboardAccessException {
         if (text == null || text.isBlank()) {
-            throw new ClipboardAccessException("Teks atau simbol tidak boleh kosong.");
+            throw new ClipboardAccessException("Text or symbol cannot be empty.");
         }
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
         } catch (IllegalStateException ex) {
-            throw new ClipboardAccessException("Clipboard sistem sedang sibuk atau tidak dapat diakses.", ex);
+            throw new ClipboardAccessException("System clipboard is busy or unavailable.", ex);
         }
     }
 
